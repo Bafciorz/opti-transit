@@ -143,6 +143,17 @@ GTFS_TABLES: list[TableMapping] = [
         ],
     ),
     TableMapping(
+        filename="frequencies.txt",
+        table_name="gtfs_frequencies",
+        columns=[
+            "trip_id",
+            "start_time",
+            "end_time",
+            "headway_secs",
+            "exact_times",
+        ],
+    ),
+    TableMapping(
         filename="shapes.txt",
         table_name="gtfs_shapes",
         columns=[
@@ -179,6 +190,9 @@ CANONICAL_INDEX_MAP: dict[str, dict[str, str]] = {
     "gtfs_calendar_dates": {
         "gtfs_calendar_dates_staging_pkey": "gtfs_calendar_dates_pkey",
         "gtfs_calendar_dates_staging_date_exception_type_idx": "idx_gtfs_calendar_dates_date",
+    },
+    "gtfs_frequencies": {
+        "gtfs_frequencies_staging_pkey": "gtfs_frequencies_pkey",
     },
     "gtfs_shapes": {
         "gtfs_shapes_staging_pkey": "gtfs_shapes_pkey",
@@ -301,7 +315,19 @@ def load_gtfs_static(
         with get_connection() as conn:
             with conn.cursor() as cur:
                 try:
-                    # Clean any previous interrupted staging tables
+                    # Clean any previous interrupted staging tables and ensure gtfs_frequencies exists
+                    cur.execute(
+                        """
+                        CREATE TABLE IF NOT EXISTS gtfs_frequencies (
+                            trip_id TEXT NOT NULL,
+                            start_time TEXT NOT NULL,
+                            end_time TEXT NOT NULL,
+                            headway_secs INT NOT NULL,
+                            exact_times INT DEFAULT 0,
+                            PRIMARY KEY (trip_id, start_time)
+                        );
+                        """
+                    )
                     cleanup_staging_tables(cur)
                     conn.commit()
 

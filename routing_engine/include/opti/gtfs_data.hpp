@@ -10,6 +10,10 @@ struct StopRow {
     std::string stop_id;
     double stop_lat = 0.0;
     double stop_lon = 0.0;
+    std::string stop_name = "";
+    std::string stop_code = "";
+    std::string parent_station = "";
+    std::string town_name = "";
 };
 
 struct RouteRow {
@@ -23,6 +27,7 @@ struct TripRow {
     std::string route_id;
     std::string service_id;
     int32_t direction_id = -1;
+    std::string trip_headsign = "";
 };
 
 struct StopTimeRow {
@@ -41,6 +46,14 @@ struct CalendarDateRow {
     int32_t exception_type = 1;
 };
 
+struct FrequencyRow {
+    std::string trip_id;
+    std::string start_time;
+    std::string end_time;
+    int32_t headway_secs = 0;
+    int32_t exact_times = 0;
+};
+
 struct GtfsDataset {
     std::vector<StopRow> stops;
     std::vector<RouteRow> routes;
@@ -48,6 +61,8 @@ struct GtfsDataset {
     // Wymagane posortowanie po (trip_id, stop_sequence) — tak jak zwraca SQL
     std::vector<StopTimeRow> stop_times;
     std::vector<CalendarDateRow> calendar_dates;
+    // Opcjonalne przedziały częstotliwościowe (frequencies.txt — np. Metro M1 i M2)
+    std::vector<FrequencyRow> frequencies;
 };
 
 } // namespace opti::routing

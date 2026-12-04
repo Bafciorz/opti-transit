@@ -12,6 +12,7 @@ struct GraphBuildOptions {
     double max_walk_distance_meters = 350.0;
     double walk_speed_mps = 1.25;
     bool skip_walk_to_non_boarding_stops = true;
+    double group_max_distance_meters = 600.0;
 };
 
 struct GraphBuildStats {

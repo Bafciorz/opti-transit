@@ -88,12 +88,17 @@ GtfsDataset PostgresGtfsLoader::load_dataset() const {
     exec_checked(conn.get(), "BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY", PGRES_COMMAND_OK);
 
     try {
-        // 1. Przystanki (Parter)
+        // 1. Przystanki (Parter + metadane do grupowania zespołów przystankowych)
         {
             PgResPtr res = exec_checked(
                 conn.get(),
-                "SELECT stop_id, stop_lat, stop_lon "
+                "SELECT stop_id, stop_lat, stop_lon, "
+                "       COALESCE(stop_name, '') AS stop_name, "
+                "       COALESCE(stop_code, '') AS stop_code, "
+                "       COALESCE(parent_station, '') AS parent_station, "
+                "       COALESCE(town_name, '') AS town_name "
                 "FROM gtfs_stops "
+                "WHERE COALESCE(location_type, 0) = 0 "
                 "ORDER BY stop_id",
                 PGRES_TUPLES_OK
             );
@@ -104,6 +109,10 @@ GtfsDataset PostgresGtfsLoader::load_dataset() const {
                 row.stop_id = PQgetvalue(res.get(), r, 0);
                 row.stop_lat = std::strtod(PQgetvalue(res.get(), r, 1), nullptr);
                 row.stop_lon = std::strtod(PQgetvalue(res.get(), r, 2), nullptr);
+                row.stop_name = PQgetvalue(res.get(), r, 3);
+                row.stop_code = PQgetvalue(res.get(), r, 4);
+                row.parent_station = PQgetvalue(res.get(), r, 5);
+                row.town_name = PQgetvalue(res.get(), r, 6);
                 dataset.stops.push_back(std::move(row));
             }
         }
@@ -131,7 +140,9 @@ GtfsDataset PostgresGtfsLoader::load_dataset() const {
         {
             PgResPtr res = exec_checked(
                 conn.get(),
-                "SELECT trip_id, route_id, service_id, COALESCE(direction_id, -1) AS direction_id "
+                "SELECT trip_id, route_id, service_id, "
+                "       COALESCE(direction_id, -1) AS direction_id, "
+                "       COALESCE(trip_headsign, '') AS trip_headsign "
                 "FROM gtfs_trips",
                 PGRES_TUPLES_OK
             );
@@ -143,6 +154,7 @@ GtfsDataset PostgresGtfsLoader::load_dataset() const {
                 row.route_id = PQgetvalue(res.get(), r, 1);
                 row.service_id = PQgetvalue(res.get(), r, 2);
                 row.direction_id = static_cast<int32_t>(std::strtol(PQgetvalue(res.get(), r, 3), nullptr, 10));
+                row.trip_headsign = PQgetvalue(res.get(), r, 4);
                 dataset.trips.push_back(std::move(row));
             }
         }
@@ -207,6 +219,35 @@ GtfsDataset PostgresGtfsLoader::load_dataset() const {
                 row.date = PQgetvalue(res.get(), r, 1);
                 row.exception_type = static_cast<int32_t>(std::strtol(PQgetvalue(res.get(), r, 2), nullptr, 10));
                 dataset.calendar_dates.push_back(std::move(row));
+            }
+        }
+
+        // 6. Częstotliwości kursowania (gtfs_frequencies — m.in. Metro M1 i M2, jeśli tabela istnieje)
+        {
+            PgResPtr has_tbl = exec_checked(
+                conn.get(),
+                "SELECT to_regclass('public.gtfs_frequencies') IS NOT NULL",
+                PGRES_TUPLES_OK
+            );
+            if (PQntuples(has_tbl.get()) > 0 && std::string(PQgetvalue(has_tbl.get(), 0, 0)) == "t") {
+                PgResPtr res = exec_checked(
+                    conn.get(),
+                    "SELECT trip_id, start_time, end_time, headway_secs, COALESCE(exact_times, 0) "
+                    "FROM gtfs_frequencies "
+                    "ORDER BY trip_id, start_time",
+                    PGRES_TUPLES_OK
+                );
+                int rows = PQntuples(res.get());
+                dataset.frequencies.reserve(static_cast<size_t>(rows));
+                for (int r = 0; r < rows; ++r) {
+                    FrequencyRow row;
+                    row.trip_id = PQgetvalue(res.get(), r, 0);
+                    row.start_time = PQgetvalue(res.get(), r, 1);
+                    row.end_time = PQgetvalue(res.get(), r, 2);
+                    row.headway_secs = static_cast<int32_t>(std::strtol(PQgetvalue(res.get(), r, 3), nullptr, 10));
+                    row.exact_times = static_cast<int32_t>(std::strtol(PQgetvalue(res.get(), r, 4), nullptr, 10));
+                    dataset.frequencies.push_back(std::move(row));
+                }
             }
         }
 

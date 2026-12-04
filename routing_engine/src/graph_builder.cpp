@@ -1,6 +1,7 @@
 #include "opti/graph_builder.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -90,6 +91,166 @@ struct TempTripMeta {
     uint32_t service_idx = 0;
     int32_t direction_id = -1;
     uint8_t mode_bit = MODE_BUS;
+    std::string trip_headsign;
+};
+
+struct TownNameKey {
+    std::string norm_town;
+    std::string norm_name;
+
+    bool operator==(const TownNameKey&) const = default;
+};
+
+struct TownNameKeyHash {
+    size_t operator()(const TownNameKey& k) const noexcept {
+        size_t seed = std::hash<std::string>{}(k.norm_town);
+        hash_combine(seed, std::hash<std::string>{}(k.norm_name));
+        return seed;
+    }
+};
+
+class DisjointSet {
+public:
+    explicit DisjointSet(uint32_t n) : parent_(n), rank_(n, 0) {
+        for (uint32_t i = 0; i < n; ++i) {
+            parent_[i] = i;
+        }
+    }
+
+    uint32_t find(uint32_t x) {
+        while (parent_[x] != x) {
+            parent_[x] = parent_[parent_[x]];
+            x = parent_[x];
+        }
+        return x;
+    }
+
+    void unite(uint32_t a, uint32_t b) {
+        a = find(a);
+        b = find(b);
+        if (a == b) {
+            return;
+        }
+        if (rank_[a] < rank_[b]) {
+            std::swap(a, b);
+        }
+        parent_[b] = a;
+        if (rank_[a] == rank_[b]) {
+            ++rank_[a];
+        }
+    }
+
+private:
+    std::vector<uint32_t> parent_;
+    std::vector<uint8_t> rank_;
+};
+
+std::string strip_leading_metro(std::string_view norm_name) {
+    constexpr std::string_view kPrefix = "metro ";
+    if (norm_name.size() > kPrefix.size() && norm_name.substr(0, kPrefix.size()) == kPrefix) {
+        return std::string(norm_name.substr(kPrefix.size()));
+    }
+    return std::string(norm_name);
+}
+
+// Zwraca 4-cyfrowy kod zespołu przystankowego ZTM (np. "100301" -> "1003", "1003M:P2" -> "1003")
+std::string ztm_complex_code(std::string_view stop_id) {
+    if (stop_id.size() < 5) {
+        return "";
+    }
+    for (size_t i = 0; i < 4; ++i) {
+        if (!std::isdigit(static_cast<unsigned char>(stop_id[i]))) {
+            return "";
+        }
+    }
+    if (stop_id.size() == 6 &&
+        std::isdigit(static_cast<unsigned char>(stop_id[4])) &&
+        std::isdigit(static_cast<unsigned char>(stop_id[5]))) {
+        return std::string(stop_id.substr(0, 4));
+    }
+    if (stop_id[4] == 'M') {
+        return std::string(stop_id.substr(0, 4));
+    }
+    return "";
+}
+
+std::string trim_stop_display_name(std::string_view s) {
+    auto is_trim = [](unsigned char c) {
+        return c == ' ' || c == '\t' || c == '\r' || c == '\n';
+    };
+    while (!s.empty()) {
+        if (is_trim(static_cast<unsigned char>(s.front()))) {
+            s.remove_prefix(1);
+        } else if (s.size() >= 2 &&
+                   static_cast<unsigned char>(s[0]) == 0xC2 &&
+                   static_cast<unsigned char>(s[1]) == 0xA0) {
+            s.remove_prefix(2);
+        } else {
+            break;
+        }
+    }
+    while (!s.empty()) {
+        if (is_trim(static_cast<unsigned char>(s.back()))) {
+            s.remove_suffix(1);
+        } else if (s.size() >= 2 &&
+                   static_cast<unsigned char>(s[s.size() - 2]) == 0xC2 &&
+                   static_cast<unsigned char>(s[s.size() - 1]) == 0xA0) {
+            s.remove_suffix(2);
+        } else {
+            break;
+        }
+    }
+    return std::string(s);
+}
+
+std::string clean_hub_display_name(std::string_view raw) {
+    std::string no_parens;
+    no_parens.reserve(raw.size());
+    int depth = 0;
+    for (char ch : raw) {
+        if (ch == '(') {
+            ++depth;
+        } else if (ch == ')') {
+            if (depth > 0) {
+                --depth;
+            }
+        } else if (depth == 0) {
+            no_parens.push_back(ch);
+        }
+    }
+
+    std::string base = trim_stop_display_name(no_parens);
+    const size_t dash_pos = base.find(" - ");
+    if (dash_pos != std::string::npos) {
+        const std::string_view left(base.data(), dash_pos);
+        const std::string_view right(base.data() + dash_pos + 3, base.size() - dash_pos - 3);
+        const std::string norm_right = normalize_stop_query(right);
+        const size_t sp = norm_right.find(' ');
+        const std::string_view first_tok = (sp == std::string::npos)
+            ? std::string_view(norm_right)
+            : std::string_view(norm_right.data(), sp);
+        if (first_tok.empty() ||
+            first_tok == "odloty" ||
+            first_tok == "przyloty" ||
+            first_tok == "peron" ||
+            first_tok == "dworzec" ||
+            first_tok == "dw" ||
+            first_tok == "petla" ||
+            first_tok == "stacja") {
+            base = trim_stop_display_name(left);
+        }
+    }
+
+    if (base.empty()) {
+        return trim_stop_display_name(raw);
+    }
+    return base;
+}
+
+struct ParsedFreqWindow {
+    uint32_t start_sec = 0;
+    uint32_t end_sec = 0;
+    uint32_t headway_secs = 0;
 };
 
 struct TempConn {
@@ -179,8 +340,14 @@ TransitGraph GraphBuilder::build(
     // Krok A: Budowa wierzchołków Parteru (indeksy 0..num_stops-1)
     // -------------------------------------------------------------------------
     graph.stop_ids.reserve(dataset.stops.size());
+    graph.stop_names.reserve(dataset.stops.size());
+    graph.stop_codes.reserve(dataset.stops.size());
+    graph.stop_towns.reserve(dataset.stops.size());
     graph.stop_id_to_idx.reserve(dataset.stops.size());
     graph.nodes.reserve(dataset.stops.size() * 4);
+
+    std::vector<std::string> stop_parent_stations;
+    stop_parent_stations.reserve(dataset.stops.size());
 
     for (const auto& s : dataset.stops) {
         if (graph.stop_id_to_idx.contains(s.stop_id)) {
@@ -188,6 +355,10 @@ TransitGraph GraphBuilder::build(
         }
         const uint32_t stop_idx = static_cast<uint32_t>(graph.stop_ids.size());
         graph.stop_ids.push_back(s.stop_id);
+        graph.stop_names.push_back(s.stop_name);
+        graph.stop_codes.push_back(s.stop_code);
+        graph.stop_towns.push_back(s.town_name);
+        stop_parent_stations.push_back(s.parent_station);
         graph.stop_id_to_idx.emplace(s.stop_id, stop_idx);
         graph.nodes.push_back(Node{
             .lat = s.stop_lat,
@@ -240,7 +411,8 @@ TransitGraph GraphBuilder::build(
             .route_idx = r_it->second.route_idx,
             .service_idx = service_idx,
             .direction_id = t.direction_id,
-            .mode_bit = r_it->second.mode_bit
+            .mode_bit = r_it->second.mode_bit,
+            .trip_headsign = t.trip_headsign
         });
     }
 
@@ -249,12 +421,32 @@ TransitGraph GraphBuilder::build(
     // -------------------------------------------------------------------------
     std::vector<std::vector<Edge>> adj(graph.num_stops);
     std::vector<uint8_t> has_outgoing_board(graph.num_stops, 0);
+    std::vector<uint8_t> has_incoming_alight(graph.num_stops, 0);
 
     std::unordered_map<PatternKey, uint32_t, PatternKeyHash> pattern_map;
     std::vector<std::vector<uint32_t>> pattern_transit_edges;
     std::unordered_map<SegmentKey, uint32_t, SegmentKeyHash> segment_map;
     std::vector<std::vector<TempConn>> edge_buckets;
     std::vector<uint32_t> trip_segment_counts;
+
+    // Indeks przedziałów częstotliwości (gtfs_frequencies — m.in. Metro M1/M2)
+    std::unordered_map<std::string, std::vector<ParsedFreqWindow>> freq_by_trip;
+    freq_by_trip.reserve(dataset.frequencies.size());
+    for (const auto& f : dataset.frequencies) {
+        if (f.headway_secs <= 0) {
+            continue;
+        }
+        const uint32_t s_sec = parse_gtfs_time(f.start_time);
+        const uint32_t e_sec = parse_gtfs_time(f.end_time);
+        if (s_sec >= e_sec) {
+            continue;
+        }
+        freq_by_trip[f.trip_id].push_back(ParsedFreqWindow{
+            .start_sec = s_sec,
+            .end_sec = e_sec,
+            .headway_secs = static_cast<uint32_t>(f.headway_secs)
+        });
+    }
 
     std::unordered_set<std::string> finished_trips;
     finished_trips.reserve(dataset.trips.size());
@@ -299,6 +491,7 @@ TransitGraph GraphBuilder::build(
         } else {
             pattern_idx = graph.num_patterns++;
             pattern_map.emplace(pkey, pattern_idx);
+            graph.pattern_route_idx.push_back(tmeta.route_idx);
 
             const size_t len = pkey.stops.size();
             std::vector<uint32_t> floor_nodes(len);
@@ -335,6 +528,7 @@ TransitGraph GraphBuilder::build(
                         .type = EdgeType::ALIGHT,
                         .payload = 0
                     });
+                    has_incoming_alight[ps.stop_idx] = 1;
                     ++stats.alight_edges;
                 }
             }
@@ -378,28 +572,52 @@ TransitGraph GraphBuilder::build(
             pattern_transit_edges.push_back(std::move(te_ids));
         }
 
-        const uint32_t trip_internal_id = static_cast<uint32_t>(graph.trip_ids.size());
-        graph.trip_ids.push_back(trip_id);
-        graph.trip_id_to_internal.emplace(trip_id, trip_internal_id);
-
         const auto& te_ids = pattern_transit_edges[pattern_idx];
         const size_t seg_count = trip_stops.size() - 1;
-        trip_segment_counts.push_back(static_cast<uint32_t>(seg_count));
 
-        for (size_t k = 0; k < seg_count; ++k) {
-            const uint32_t dep = trip_stops[k].departure_sec;
-            const uint32_t arr = std::max(dep, trip_stops[k + 1].arrival_sec);
-            edge_buckets[te_ids[k]].push_back(TempConn{
-                .trip_internal_id = trip_internal_id,
-                .seq_k = static_cast<uint32_t>(k),
-                .service_idx = tmeta.service_idx,
-                .scheduled_dep = dep,
-                .scheduled_arr = arr,
-                .can_board = static_cast<uint8_t>(trip_stops[k].can_board ? 1 : 0),
-                .can_alight = static_cast<uint8_t>(trip_stops[k + 1].can_alight ? 1 : 0)
-            });
+        auto emit_trip_run = [&](const std::string& concrete_trip_id, int64_t offset_sec) {
+            if (graph.trip_id_to_internal.contains(concrete_trip_id)) {
+                return;
+            }
+            const uint32_t trip_internal_id = static_cast<uint32_t>(graph.trip_ids.size());
+            graph.trip_ids.push_back(concrete_trip_id);
+            graph.trip_route_idx.push_back(tmeta.route_idx);
+            graph.trip_headsigns.push_back(tmeta.trip_headsign);
+            graph.trip_id_to_internal.emplace(concrete_trip_id, trip_internal_id);
+            trip_segment_counts.push_back(static_cast<uint32_t>(seg_count));
+
+            for (size_t k = 0; k < seg_count; ++k) {
+                const int64_t dep_s = std::max<int64_t>(
+                    0, static_cast<int64_t>(trip_stops[k].departure_sec) + offset_sec
+                );
+                const int64_t arr_s = std::max<int64_t>(
+                    dep_s, static_cast<int64_t>(trip_stops[k + 1].arrival_sec) + offset_sec
+                );
+                edge_buckets[te_ids[k]].push_back(TempConn{
+                    .trip_internal_id = trip_internal_id,
+                    .seq_k = static_cast<uint32_t>(k),
+                    .service_idx = tmeta.service_idx,
+                    .scheduled_dep = static_cast<uint32_t>(dep_s),
+                    .scheduled_arr = static_cast<uint32_t>(arr_s),
+                    .can_board = static_cast<uint8_t>(trip_stops[k].can_board ? 1 : 0),
+                    .can_alight = static_cast<uint8_t>(trip_stops[k + 1].can_alight ? 1 : 0)
+                });
+            }
+            ++stats.trips_loaded;
+        };
+
+        auto f_it = freq_by_trip.find(trip_id);
+        if (f_it == freq_by_trip.end()) {
+            emit_trip_run(trip_id, 0);
+        } else {
+            const int64_t base_dep = static_cast<int64_t>(trip_stops.front().departure_sec);
+            for (const auto& win : f_it->second) {
+                for (uint32_t dep0 = win.start_sec; dep0 < win.end_sec; dep0 += win.headway_secs) {
+                    const int64_t offset = static_cast<int64_t>(dep0) - base_dep;
+                    emit_trip_run(trip_id + "@" + std::to_string(dep0), offset);
+                }
+            }
         }
-        ++stats.trips_loaded;
     };
 
     std::string current_trip_id;
@@ -438,6 +656,223 @@ TransitGraph GraphBuilder::build(
     }
     if (!current_trip_id.empty()) {
         flush_trip(current_trip_id, current_stops);
+    }
+
+    graph.stop_is_active.resize(graph.num_stops, 0);
+    for (uint32_t u = 0; u < graph.num_stops; ++u) {
+        graph.stop_is_active[u] = (has_outgoing_board[u] || has_incoming_alight[u]) ? 1 : 0;
+    }
+
+    // -------------------------------------------------------------------------
+    // Krok B2: Grupowanie przystanków w zespoły przystankowe (Union-Find -> CSR)
+    // -------------------------------------------------------------------------
+    {
+        DisjointSet dsu(graph.num_stops);
+
+        // 1. Łączenie przez wspólny parent_station (oraz ze stacją nadrzędną)
+        std::unordered_map<std::string, uint32_t> parent_first_stop;
+        parent_first_stop.reserve(graph.num_stops);
+        for (uint32_t u = 0; u < graph.num_stops; ++u) {
+            const std::string& p_station = stop_parent_stations[u];
+            if (p_station.empty()) {
+                continue;
+            }
+            auto [it, inserted] = parent_first_stop.emplace(p_station, u);
+            if (!inserted) {
+                dsu.unite(it->second, u);
+            }
+            auto station_it = graph.stop_id_to_idx.find(p_station);
+            if (station_it != graph.stop_id_to_idx.end()) {
+                dsu.unite(station_it->second, u);
+            }
+        }
+
+        // 2. Przygotowanie znormalizowanych nazw oraz kanonicznych rdzeni
+        std::unordered_map<TownNameKey, std::vector<uint32_t>, TownNameKeyHash> name_buckets;
+        std::unordered_map<TownNameKey, std::vector<uint32_t>, TownNameKeyHash> metro_stripped_buckets;
+        std::unordered_map<std::string, std::vector<uint32_t>> stem_buckets;
+        name_buckets.reserve(graph.num_stops);
+        metro_stripped_buckets.reserve(graph.num_stops);
+        stem_buckets.reserve(graph.num_stops);
+
+        std::vector<std::string> norm_names(graph.num_stops);
+        std::vector<std::string> stem_names(graph.num_stops);
+        for (uint32_t u = 0; u < graph.num_stops; ++u) {
+            norm_names[u] = normalize_stop_query(graph.stop_names[u]);
+            stem_names[u] = canonical_stop_stem(graph.stop_names[u]);
+            if (!stem_names[u].empty()) {
+                stem_buckets[stem_names[u]].push_back(u);
+            }
+            if (norm_names[u].empty()) {
+                continue;
+            }
+            const std::string norm_town = normalize_stop_query(graph.stop_towns[u]);
+            name_buckets[TownNameKey{norm_town, norm_names[u]}].push_back(u);
+            metro_stripped_buckets[TownNameKey{norm_town, strip_leading_metro(norm_names[u])}].push_back(u);
+        }
+
+        if (options.group_max_distance_meters > 0.0) {
+            auto unite_close_pairs = [&](const std::vector<uint32_t>& members, double max_dist, bool skip_same_norm) {
+                if (members.size() < 2) {
+                    return;
+                }
+                for (size_t i = 0; i < members.size(); ++i) {
+                    const uint32_t u = members[i];
+                    for (size_t j = i + 1; j < members.size(); ++j) {
+                        const uint32_t v = members[j];
+                        if (skip_same_norm && norm_names[u] == norm_names[v]) {
+                            continue;
+                        }
+                        const double dist = haversine_meters(
+                            graph.nodes[u].lat, graph.nodes[u].lon,
+                            graph.nodes[v].lat, graph.nodes[v].lon
+                        );
+                        if (dist <= max_dist) {
+                            dsu.unite(u, v);
+                        }
+                    }
+                }
+            };
+
+            for (const auto& [key, members] : name_buckets) {
+                unite_close_pairs(members, options.group_max_distance_meters, false);
+            }
+
+            // Łączenie sąsiednich słupków np. "Metro Centrum" i "Centrum" w promieniu <= 350 m
+            const double metro_merge_dist = std::min(350.0, options.group_max_distance_meters);
+            for (const auto& [key, members] : metro_stripped_buckets) {
+                unite_close_pairs(members, metro_merge_dist, true);
+            }
+
+            // Łączenie słupków naziemnych i peronów metra dzielących 4-cyfrowy kod zespołu ZTM
+            std::unordered_map<std::string, std::vector<uint32_t>> ztm_buckets;
+            ztm_buckets.reserve(graph.num_stops);
+            for (uint32_t u = 0; u < graph.num_stops; ++u) {
+                const std::string code4 = ztm_complex_code(graph.stop_ids[u]);
+                if (!code4.empty()) {
+                    ztm_buckets[code4].push_back(u);
+                }
+            }
+            for (const auto& [code4, members] : ztm_buckets) {
+                unite_close_pairs(members, options.group_max_distance_meters, false);
+            }
+
+            // Łączenie wieloczłonowych węzłów po kanonicznym rdzeniu w promieniu <= 500 m
+            const double stem_merge_dist = std::min(500.0, options.group_max_distance_meters);
+            for (const auto& [stem, members] : stem_buckets) {
+                unite_close_pairs(members, stem_merge_dist, false);
+            }
+        }
+
+        // 3. Spłaszczenie komponentów Union-Find do CSR grup przystankowych
+        std::unordered_map<uint32_t, uint32_t> root_to_group;
+        root_to_group.reserve(graph.num_stops);
+        std::vector<std::vector<uint32_t>> grouped_stops;
+        graph.stop_group_id.resize(graph.num_stops);
+
+        for (uint32_t u = 0; u < graph.num_stops; ++u) {
+            const uint32_t root = dsu.find(u);
+            auto [it, inserted] = root_to_group.emplace(root, static_cast<uint32_t>(grouped_stops.size()));
+            if (inserted) {
+                grouped_stops.emplace_back();
+            }
+            const uint32_t gid = it->second;
+            graph.stop_group_id[u] = gid;
+            grouped_stops[gid].push_back(u);
+        }
+
+        graph.num_stop_groups = static_cast<uint32_t>(grouped_stops.size());
+        graph.group_first_stop.resize(static_cast<size_t>(graph.num_stop_groups) + 1);
+        graph.group_stop_indices.reserve(graph.num_stops);
+        graph.group_names.resize(graph.num_stop_groups);
+
+        for (uint32_t g = 0; g < graph.num_stop_groups; ++g) {
+            graph.group_first_stop[g] = static_cast<uint32_t>(graph.group_stop_indices.size());
+            const auto& members = grouped_stops[g];
+            graph.group_stop_indices.insert(graph.group_stop_indices.end(), members.begin(), members.end());
+
+            // Głosują najpierw słupki aktywne (z kursami); jeśli brak aktywnych, głosują wszystkie
+            std::vector<uint32_t> voters;
+            voters.reserve(members.size());
+            for (uint32_t u : members) {
+                if (graph.stop_is_active[u] != 0) {
+                    voters.push_back(u);
+                }
+            }
+            if (voters.empty()) {
+                voters = members;
+            }
+
+            std::unordered_set<std::string> distinct_raw;
+            for (uint32_t u : voters) {
+                const std::string trimmed = trim_stop_display_name(graph.stop_names[u]);
+                if (!trimmed.empty()) {
+                    distinct_raw.insert(trimmed);
+                }
+            }
+            const bool unify_variants = (distinct_raw.size() >= 2);
+
+            std::unordered_map<std::string, uint32_t> name_counts;
+            std::vector<std::string> candidate_names;
+            candidate_names.reserve(voters.size());
+            for (uint32_t u : voters) {
+                const std::string cand = unify_variants
+                    ? clean_hub_display_name(graph.stop_names[u])
+                    : trim_stop_display_name(graph.stop_names[u]);
+                if (!cand.empty()) {
+                    ++name_counts[cand];
+                    candidate_names.push_back(cand);
+                }
+            }
+
+            std::string best_name;
+            uint32_t best_count = 0;
+            for (const std::string& candidate : candidate_names) {
+                const uint32_t cnt = name_counts[candidate];
+                if (cnt > best_count ||
+                    (cnt == best_count && (candidate.size() < best_name.size() ||
+                                           (candidate.size() == best_name.size() && candidate < best_name)))) {
+                    best_count = cnt;
+                    best_name = candidate;
+                }
+            }
+            if (best_name.empty() && !members.empty()) {
+                best_name = graph.stop_ids[members.front()];
+            }
+            graph.group_names[g] = best_name;
+
+            // Zarejestruj wszystkie unikalne znormalizowane nazwy oraz rdzenie grupy
+            std::unordered_set<std::string> group_keys;
+            auto register_key = [&](const std::string& k) {
+                if (!k.empty() && group_keys.insert(k).second) {
+                    graph.normalized_name_to_groups[k].push_back(g);
+                }
+            };
+            std::unordered_set<std::string> stem_keys;
+            auto register_stem = [&](const std::string& k) {
+                if (!k.empty() && stem_keys.insert(k).second) {
+                    graph.canonical_stem_to_groups[k].push_back(g);
+                }
+            };
+
+            register_key(normalize_stop_query(best_name));
+            register_stem(canonical_stop_stem(best_name));
+            for (uint32_t u : members) {
+                if (!norm_names[u].empty()) {
+                    register_key(norm_names[u]);
+                    const std::string clean_u = clean_hub_display_name(graph.stop_names[u]);
+                    register_key(normalize_stop_query(clean_u));
+                    const std::string stripped = strip_leading_metro(norm_names[u]);
+                    if (stripped != norm_names[u]) {
+                        register_key(stripped);
+                    }
+                }
+                if (!stem_names[u].empty()) {
+                    register_stem(stem_names[u]);
+                }
+            }
+        }
+        graph.group_first_stop[graph.num_stop_groups] = static_cast<uint32_t>(graph.group_stop_indices.size());
     }
 
     // -------------------------------------------------------------------------
@@ -549,6 +984,19 @@ TransitGraph GraphBuilder::build(
             grid[to_cell(graph.nodes[u].lat, graph.nodes[u].lon)].push_back(u);
         }
 
+        auto append_walk_edge = [&](uint32_t u, uint32_t v, double dist_m) {
+            const uint32_t walk_sec = std::max<uint32_t>(
+                1,
+                static_cast<uint32_t>(std::ceil(dist_m / options.walk_speed_mps))
+            );
+            adj[u].push_back(Edge{
+                .target_node = v,
+                .type = EdgeType::WALK,
+                .payload = walk_sec
+            });
+            ++stats.walk_edges;
+        };
+
         for (uint32_t u = 0; u < graph.num_stops; ++u) {
             const GridCell center = to_cell(graph.nodes[u].lat, graph.nodes[u].lon);
             for (int32_t dx = -1; dx <= 1; ++dx) {
@@ -569,16 +1017,38 @@ TransitGraph GraphBuilder::build(
                             graph.nodes[v].lat, graph.nodes[v].lon
                         );
                         if (dist <= options.max_walk_distance_meters) {
-                            const uint32_t walk_sec = std::max<uint32_t>(
-                                1,
-                                static_cast<uint32_t>(std::ceil(dist / options.walk_speed_mps))
-                            );
-                            adj[u].push_back(Edge{
-                                .target_node = v,
-                                .type = EdgeType::WALK,
-                                .payload = walk_sec
-                            });
-                            ++stats.walk_edges;
+                            append_walk_edge(u, v, dist);
+                        }
+                    }
+                }
+            }
+        }
+
+        // Krawędzie WALK wewnątrz dużych zespołów przesiadkowych (350 m < dist <= group_max_distance_meters)
+        if (options.group_max_distance_meters > options.max_walk_distance_meters) {
+            for (uint32_t g = 0; g < graph.num_stop_groups; ++g) {
+                const uint32_t begin = graph.group_first_stop[g];
+                const uint32_t end = graph.group_first_stop[g + 1];
+                if (end - begin < 2) {
+                    continue;
+                }
+                for (uint32_t i = begin; i < end; ++i) {
+                    const uint32_t u = graph.group_stop_indices[i];
+                    for (uint32_t j = begin; j < end; ++j) {
+                        if (i == j) {
+                            continue;
+                        }
+                        const uint32_t v = graph.group_stop_indices[j];
+                        if (options.skip_walk_to_non_boarding_stops && !has_outgoing_board[v]) {
+                            continue;
+                        }
+                        const double dist = haversine_meters(
+                            graph.nodes[u].lat, graph.nodes[u].lon,
+                            graph.nodes[v].lat, graph.nodes[v].lon
+                        );
+                        if (dist > options.max_walk_distance_meters &&
+                            dist <= options.group_max_distance_meters) {
+                            append_walk_edge(u, v, dist);
                         }
                     }
                 }
