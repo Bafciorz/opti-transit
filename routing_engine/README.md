@@ -1,6 +1,8 @@
-# Opti-Transit — Routing Engine (Graf Warstwowy CSR)
+# Opti-Transit — Routing Engine (Graf Warstwowy CSR + Time-Dependent A\*)
 
-Moduł w C++20 realizujący budowę **Grafu Warstwowego Zależnego od Czasu** w płaskich strukturach **CSR (Compressed Sparse Row)** na podstawie rozkładu GTFS Static z bazy PostgreSQL (`opti_transit_pipeline`).
+Moduł w C++20 realizujący budowę **Grafu Warstwowego Zależnego od Czasu** w płaskich strukturach **CSR (Compressed Sparse Row)** na podstawie rozkładu GTFS Static z bazy PostgreSQL (`opti_transit_pipeline`) oraz wielowariantowe wyszukiwanie tras po nazwie/ID przystanku (**Warstwowy Time-Dependent A\***).
+
+Szczegółowa dokumentacja algorytmu, filtrów i instrukcja użytkowania znajduje się w [`ROUTING_ALGORITHM.md`](ROUTING_ALGORITHM.md).
 
 ## Struktura katalogu
 
@@ -8,18 +10,23 @@ Moduł w C++20 realizujący budowę **Grafu Warstwowego Zależnego od Czasu** w 
 routing_engine/
 ├── CMakeLists.txt
 ├── Dockerfile
+├── ROUTING_ALGORITHM.md   # Dokumentacja techniczna algorytmu, filtrów i API
 ├── include/opti/
-│   ├── graph.hpp          # TransitGraph, Node, Edge, TransitEdgeMeta, TripConnection, DelaySnapshot
+│   ├── graph.hpp          # TransitGraph, Node, Edge, grupy przystankowe CSR, DelaySnapshot
 │   ├── gtfs_data.hpp      # Struktury wejściowe dla tabel GTFS
 │   ├── pg_loader.hpp      # Konfiguracja i loader PostgreSQL (libpq)
-│   └── graph_builder.hpp  # Interfejs GraphBuilder (5 etapów budowy + funkcje pomocnicze)
+│   ├── graph_builder.hpp  # Interfejs GraphBuilder (etapy budowy grafu i grup)
+│   └── router.hpp         # TransitRouter, RouteQuery, RoutingResponse, CLI parser
 ├── src/
-│   ├── graph.cpp          # TransitGraph::validate() — walidacja spójności CSR
+│   ├── graph.cpp          # TransitGraph::validate() + normalizacja nazw przystanków
 │   ├── pg_loader.cpp      # Transakcja REPEATABLE READ READ ONLY + strumieniowy odczyt gtfs_stop_times
-│   ├── graph_builder.cpp  # Etapy A..E (Parter, PatternKey/Piętra, CSR połączeń, siatka WALK, finalny CSR)
-│   └── main.cpp           # CLI ładujące graf z bazy i wypisujące statystyki
+│   ├── graph_builder.cpp  # Budowa Parteru, grup przystanków, Pięter, CSR połączeń, siatki WALK
+│   ├── router.cpp         # Warstwowy Time-Dependent A*, obsługa dni tygodnia, grupowanie linii
+│   └── main.cpp           # CLI ładujące graf z bazy + wyszukiwanie tras i tryb --interactive
 └── tests/
-    └── test_graph_builder.cpp
+    ├── test_graph_builder.cpp
+    ├── test_router.cpp
+    └── benchmark_router.cpp
 ```
 
 ## Budowanie lokalne (CMake + C++20)
@@ -28,6 +35,7 @@ routing_engine/
 cmake -S routing_engine -B routing_engine/build -DCMAKE_BUILD_TYPE=Release
 cmake --build routing_engine/build -j
 ctest --test-dir routing_engine/build --output-on-failure
+./routing_engine/build/opti_routing_benchmark
 ```
 
 ## Uruchomienie przeciwko bazie `opti_transit_pipeline`
@@ -40,12 +48,22 @@ Zmienne środowiskowe (domyślne wartości zgodne z `data_pipeline/db.py`):
 - `DB_PASSWORD` (domyślnie `postgres`)
 
 ```bash
+# Statystyki grafu:
 ./routing_engine/build/opti_graph_builder_cli
+
+# Wyszukanie oficjalnych nazw przystanków:
+./routing_engine/build/opti_graph_builder_cli --find-stop "wiatraczna"
+
+# Wyszukanie trasy dla bieżącej daty i godziny z wykluczeniem kolei i metra:
+./routing_engine/build/opti_graph_builder_cli --from "Centrum" --to "Krucza" --exclude rail,metro
+
+# Tryb interaktywny (graf w RAM ładowany raz; obsługuje też komendę 'search <fraza>'):
+./routing_engine/build/opti_graph_builder_cli --interactive
 ```
 
 Lub przez Docker (buduje obraz, uruchamia testy `ctest` i uruchamia CLI):
 
 ```bash
 docker build -t opti-transit-routing ./routing_engine
-docker run --rm --network host -e DB_HOST=localhost -e DB_NAME=opti_transit_pipeline opti-transit-routing
+docker run --rm --network host -e DB_HOST=localhost -e DB_NAME=opti_transit_pipeline opti-transit-routing --help
 ```

@@ -30,8 +30,8 @@
 # Taski: 
 - ogarnac dane + serwer - 2 - Jakub Białek 
 - przygotowac strukture backendowa i w sumie frontendowa - 3 - Jakub Bafia i Wiktor Bukowski 
-- zrobic research w jaki sposob to dziala i cos juz ruszyc - 6 - Tomek Chmielowski 
-- dziubnac i research - 4 - Piotrek Bera 
+- grafy - zrobic research w jaki sposob to dziala i cos juz ruszyc - 6 - Tomek Chmielowski 
+- algorytm - dziubnac i research - 4 - Piotrek Bera 
 
 # Deadline 
 3 listopada 

@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -101,18 +102,40 @@ struct TransitGraph {
     // Słowniki i metadane
     std::vector<PhysicalSegment> segments;
     std::vector<std::string> stop_ids;          // stop_idx -> GTFS stop_id
+    std::vector<std::string> stop_names;        // stop_idx -> GTFS stop_name
+    std::vector<std::string> stop_codes;        // stop_idx -> GTFS stop_code
+    std::vector<std::string> stop_towns;        // stop_idx -> GTFS town_name
     std::vector<std::string> trip_ids;          // trip_internal_id -> GTFS trip_id
+    std::vector<uint32_t> trip_route_idx;       // trip_internal_id -> route_idx
+    std::vector<std::string> trip_headsigns;    // trip_internal_id -> GTFS trip_headsign
+    std::vector<uint32_t> pattern_route_idx;    // pattern_idx -> route_idx
     std::vector<std::string> route_ids;         // route_idx -> GTFS route_id
     std::vector<std::string> route_short_names; // route_idx -> GTFS route_short_name
     std::vector<std::string> service_ids;       // service_idx -> GTFS service_id
     ServiceCalendar calendar;
 
-    // Szybkie mapowanie odwrotne ID GTFS -> indeks wewnętrzny
+    // Grupy przystankowe (zespoły przystankowe) w płaskim CSR
+    uint32_t num_stop_groups = 0;
+    std::vector<uint32_t> stop_group_id;      // stop_idx -> group_id (rozmiar: num_stops)
+    std::vector<uint8_t> stop_is_active;      // stop_idx -> 1 jeśli ma BOARD lub ALIGHT
+    std::vector<uint32_t> group_first_stop;   // rozmiar: num_stop_groups + 1
+    std::vector<uint32_t> group_stop_indices; // rozmiar: num_stops
+    std::vector<std::string> group_names;     // group_id -> nazwa grupy
+
+    // Szybkie mapowanie odwrotne ID GTFS / znormalizowanej nazwy -> indeks wewnętrzny
     std::unordered_map<std::string, uint32_t> stop_id_to_idx;
     std::unordered_map<std::string, uint32_t> trip_id_to_internal;
+    std::unordered_map<std::string, std::vector<uint32_t>> normalized_name_to_groups;
+    std::unordered_map<std::string, std::vector<uint32_t>> canonical_stem_to_groups;
 
     // Weryfikacja spójności struktur CSR oraz powiązań między tablicami
     bool validate(std::string* error_out = nullptr) const;
 };
+
+// Normalizacja zapytań o przystanki (ASCII lowercase, transliteracja polskich znaków UTF-8)
+std::string normalize_stop_query(std::string_view text);
+
+// Kanoniczny rdzeń nazwy przystanku (usuwa prefiksy Metro/PKP/Dw./Rondo/Warszawa oraz kwalifikatory w nawiasach/terminale)
+std::string canonical_stop_stem(std::string_view text);
 
 } // namespace opti::routing

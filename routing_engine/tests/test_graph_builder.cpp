@@ -186,6 +186,99 @@ void test_shared_physical_segment_across_bus_lines() {
     assert(g.transit_edges[0].physical_segment_id == g.transit_edges[1].physical_segment_id);
 }
 
+void test_stop_grouping_and_normalization() {
+    assert(normalize_stop_query("Metro Świętokrzyska 02") == "metro swietokrzyska 02");
+    assert(normalize_stop_query("  Żwirki-i/Wigury  ") == "zwirki i wigury");
+
+    GtfsDataset ds;
+    ds.stops = {
+        {"701301", 52.2300, 21.0100, "Centrum", "01", "ST_CENTRUM", "Warszawa"},
+        {"701304", 52.2312, 21.0115, "Metro Centrum", "04", "ST_CENTRUM", "Warszawa"},
+        {"701307", 52.2305, 21.0110, "Centrum", "07", "", "Warszawa"}, // ~110 m od 701301
+        {"900101", 52.0730, 21.0260, "Szkolna", "01", "", "Piaseczno"},
+        {"900201", 52.3980, 20.9310, "Szkolna", "01", "", "Legionowo"}, // ~37 km dalej
+    };
+    ds.routes = {{"M1", "M1", 1}};
+    ds.trips = {{"T1", "M1", "WK", 0, "Kabaty"}};
+    ds.stop_times = {
+        {"T1", 1, "701301", "08:00:00", "08:00:00", 0, 0},
+        {"T1", 2, "900101", "08:25:00", "08:25:00", 0, 0},
+    };
+
+    TransitGraph g = GraphBuilder::build(ds);
+    assert(g.validate());
+
+    // Wszystkie 3 slupki Centrum/Metro Centrum musza trafic do jednej grupy
+    const uint32_t g0 = g.stop_group_id[g.stop_id_to_idx.at("701301")];
+    const uint32_t g1 = g.stop_group_id[g.stop_id_to_idx.at("701304")];
+    const uint32_t g2 = g.stop_group_id[g.stop_id_to_idx.at("701307")];
+    assert(g0 == g1 && g1 == g2);
+
+    // Szkolna w Piasecznie i Szkolna w Legionowie musza pozostac rozdzielone
+    const uint32_t g_pias = g.stop_group_id[g.stop_id_to_idx.at("900101")];
+    const uint32_t g_leg = g.stop_group_id[g.stop_id_to_idx.at("900201")];
+    assert(g_pias != g_leg);
+    assert(g.num_stop_groups == 3);
+    assert(g.normalized_name_to_groups.at("centrum").size() == 1);
+    assert(g.normalized_name_to_groups.at("szkolna").size() == 2);
+}
+
+void test_canonical_stem_and_multimodal_hub_unification() {
+    assert(canonical_stop_stem("Lotnisko Chopina - Odloty") == "lotnisko chopina");
+    assert(canonical_stop_stem("Lotnisko Chopina - Przyloty") == "lotnisko chopina");
+    assert(canonical_stop_stem("Lotnisko Chopina Odloty") == "lotnisko chopina");
+    assert(canonical_stop_stem("Warszawa Lotnisko Chopina") == "lotnisko chopina");
+    assert(canonical_stop_stem("Rondo Wiatraczna") == "wiatraczna");
+    assert(canonical_stop_stem("Dw. Wschodni (Kijowska)") == "wschodni");
+    assert(canonical_stop_stem("Warszawa Wschodnia") == "wschodni");
+    assert(canonical_stop_stem("Warszawa Centralna") == "centralny");
+    assert(canonical_stop_stem("Dw. Centralny") == "centralny");
+    assert(canonical_stop_stem("Wołoska - Szpital") == "woloski szpital");
+
+    GtfsDataset ds;
+    ds.stops = {
+        {"404071", 52.169472, 20.978252, "Lotnisko Chopina", "71", "", "Warszawa"},          // martwy słupek techniczny (~441 m od 420001)
+        {"420001", 52.172074, 20.973369, "Lotnisko Chopina - Odloty", "01", "", "Warszawa"}, // ~441 m od 404071, 298 m od 4919
+        {"420102", 52.170675, 20.973780, "Lotnisko Chopina - Przyloty", "02", "", "Warszawa"},
+        {"4919",   52.169639, 20.975179, "Warszawa Lotnisko Chopina", "", "", "Warszawa"},
+        {"701301", 52.229700, 21.011700, "Centrum", "01", "", "Warszawa"},
+        // Odległy przystanek o podobnym rdzeniu (> 500 m) musi pozostać osobno
+        {"200101", 52.223000, 20.985000, "Pl. Narutowicza", "01", "", "Warszawa"},
+        {"300101", 52.180000, 21.120000, "Narutowicza", "01", "", "Warszawa"},
+    };
+    ds.routes = {
+        {"175", "175", 3},
+        {"S2", "S2", 2},
+    };
+    ds.trips = {
+        {"T175", "175", "WK", 0, "Centrum"},
+        {"TS2", "S2", "WK", 0, "Centrum"},
+    };
+    ds.stop_times = {
+        {"T175", 1, "420001", "08:00:00", "08:00:00", 0, 0},
+        {"T175", 2, "701301", "08:25:00", "08:25:00", 0, 0},
+        {"TS2",  1, "4919",   "08:05:00", "08:05:00", 0, 0},
+        {"TS2",  2, "701301", "08:24:00", "08:24:00", 0, 0},
+    };
+    ds.calendar_dates = {{"WK", "2026-12-04", 1}};
+
+    TransitGraph g = GraphBuilder::build(ds);
+    assert(g.validate());
+
+    // Martwy słupek 404071, - Odloty, - Przyloty i stacja kolejowa Warszawa Lotnisko Chopina w jednym węźle
+    const uint32_t ga0 = g.stop_group_id[g.stop_id_to_idx.at("404071")];
+    const uint32_t ga1 = g.stop_group_id[g.stop_id_to_idx.at("420001")];
+    const uint32_t ga2 = g.stop_group_id[g.stop_id_to_idx.at("420102")];
+    const uint32_t ga3 = g.stop_group_id[g.stop_id_to_idx.at("4919")];
+    assert(ga0 == ga1 && ga1 == ga2 && ga2 == ga3);
+    assert(g.group_names[ga0] == "Lotnisko Chopina");
+    assert(g.stop_is_active[g.stop_id_to_idx.at("404071")] == 0);
+    assert(g.stop_is_active[g.stop_id_to_idx.at("420001")] == 1);
+
+    // Narutowicza i Pl. Narutowicza są daleko od siebie -> dwie osobne grupy
+    assert(g.stop_group_id[g.stop_id_to_idx.at("200101")] != g.stop_group_id[g.stop_id_to_idx.at("300101")]);
+}
+
 } // namespace
 
 int main() {
@@ -193,6 +286,8 @@ int main() {
     test_patterns_csr_sorting_and_next_conn();
     test_loop_route_and_calendar_exceptions();
     test_shared_physical_segment_across_bus_lines();
+    test_stop_grouping_and_normalization();
+    test_canonical_stem_and_multimodal_hub_unification();
 
     std::cout << "All routing graph builder tests passed!\n";
     return 0;
