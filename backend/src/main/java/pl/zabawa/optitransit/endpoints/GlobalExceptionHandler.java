@@ -64,7 +64,7 @@ public class GlobalExceptionHandler {
         log.error("Unhandled exception on {}", request.getRequestURI(), ex);
         return buildResponse(
                 ErrorCode.INTERNAL_SERVER_ERROR,
-                ErrorCode.INTERNAL_SERVER_ERROR.getDefaultMessage(),
+                OptiTransitException.defaultMessageFor(ErrorCode.INTERNAL_SERVER_ERROR),
                 request.getRequestURI(),
                 Map.of()
         );
@@ -76,15 +76,16 @@ public class GlobalExceptionHandler {
             String path,
             Map<String, Object> details
     ) {
+        var httpStatus = OptiTransitException.resolveHttpStatus(errorCode);
         ApiError body = ApiError.builder()
                 .code(errorCode.name())
-                .status(errorCode.getHttpStatus().value())
-                .error(errorCode.getHttpStatus().getReasonPhrase())
+                .status(httpStatus.value())
+                .error(httpStatus.getReasonPhrase())
                 .message(message)
                 .path(path)
                 .timestamp(Instant.now())
                 .details(details == null || details.isEmpty() ? null : details)
                 .build();
-        return ResponseEntity.status(errorCode.getHttpStatus()).body(body);
+        return ResponseEntity.status(httpStatus).body(body);
     }
 }

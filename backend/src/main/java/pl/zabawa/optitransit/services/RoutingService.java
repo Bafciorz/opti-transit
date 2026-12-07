@@ -4,7 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import pl.zabawa.optitransit.clients.RoutingEngineClient;
 import pl.zabawa.optitransit.exceptions.ErrorCode;
-import pl.zabawa.optitransit.exceptions.InvalidRoutingParameterException;
+import pl.zabawa.optitransit.exceptions.OptiTransitException;
 import pl.zabawa.optitransit.models.dtos.JourneyDto;
 import pl.zabawa.optitransit.models.dtos.RouteLegDto;
 import pl.zabawa.optitransit.models.entities.StopEntity;
@@ -39,13 +39,13 @@ public class RoutingService {
 
     private RoutePlanRequest validateAndSanitize(RoutePlanRequest request) {
         if (request == null) {
-            throw new InvalidRoutingParameterException("Routing request must not be null.");
+            throw new OptiTransitException(ErrorCode.INVALID_ROUTING_PARAMETER, "Routing request must not be null.");
         }
         if (request.getFrom() == null || request.getFrom().isBlank()) {
-            throw new InvalidRoutingParameterException("Origin stop ('from') must not be empty.");
+            throw new OptiTransitException(ErrorCode.INVALID_ROUTING_PARAMETER, "Origin stop ('from') must not be empty.");
         }
         if (request.getTo() == null || request.getTo().isBlank()) {
-            throw new InvalidRoutingParameterException("Destination stop ('to') must not be empty.");
+            throw new OptiTransitException(ErrorCode.INVALID_ROUTING_PARAMETER, "Destination stop ('to') must not be empty.");
         }
 
         List<String> normalizedExcludes = normalizeExcludeModes(request.getExcludeModes());
@@ -79,7 +79,7 @@ public class RoutingService {
                     continue;
                 }
                 if (!VALID_MODES.contains(mode)) {
-                    throw new InvalidRoutingParameterException(
+                    throw new OptiTransitException(
                             ErrorCode.UNSUPPORTED_TRANSPORT_MODE,
                             "Unsupported transport mode in 'exclude': '" + mode + "'. Allowed values: tram, metro, rail, bus.",
                             Map.of("rejectedMode", mode, "allowedModes", List.of("tram", "metro", "rail", "bus"))

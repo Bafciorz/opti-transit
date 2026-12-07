@@ -6,7 +6,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
-import pl.zabawa.optitransit.exceptions.RoutingEngineUnavailableException;
+import pl.zabawa.optitransit.exceptions.ErrorCode;
+import pl.zabawa.optitransit.exceptions.OptiTransitException;
 import pl.zabawa.optitransit.models.requests.RoutePlanRequest;
 import pl.zabawa.optitransit.models.responses.RoutePlanResponse;
 import pl.zabawa.optitransit.models.responses.RoutingEngineHealthResponse;
@@ -56,7 +57,10 @@ public class RoutingEngineClient {
                     .body(RoutePlanResponse.class);
 
             if (response == null) {
-                throw new RoutingEngineUnavailableException("Routing engine returned an empty response.");
+                throw new OptiTransitException(
+                        ErrorCode.ROUTING_ENGINE_UNAVAILABLE,
+                        "Routing engine returned an empty response."
+                );
             }
             if (!response.isOk()) {
                 throw errorParser.parseLogicalError(response.getErrorMessage());

@@ -1,31 +1,67 @@
 package pl.zabawa.optitransit.exceptions;
 
 import lombok.Getter;
+import org.springframework.http.HttpStatus;
 
 import java.util.Collections;
 import java.util.Map;
 
 @Getter
-public abstract class OptiTransitException extends RuntimeException {
+public class OptiTransitException extends RuntimeException {
 
     private final ErrorCode errorCode;
     private final Map<String, Object> details;
 
-    protected OptiTransitException(ErrorCode errorCode, String message) {
+    public OptiTransitException(ErrorCode errorCode) {
+        this(errorCode, defaultMessageFor(errorCode), Collections.emptyMap(), null);
+    }
+
+    public OptiTransitException(ErrorCode errorCode, String message) {
         this(errorCode, message, Collections.emptyMap(), null);
     }
 
-    protected OptiTransitException(ErrorCode errorCode, String message, Map<String, Object> details) {
+    public OptiTransitException(ErrorCode errorCode, String message, Map<String, Object> details) {
         this(errorCode, message, details, null);
     }
 
-    protected OptiTransitException(ErrorCode errorCode, String message, Throwable cause) {
+    public OptiTransitException(ErrorCode errorCode, String message, Throwable cause) {
         this(errorCode, message, Collections.emptyMap(), cause);
     }
 
-    protected OptiTransitException(ErrorCode errorCode, String message, Map<String, Object> details, Throwable cause) {
-        super(message != null && !message.isBlank() ? message : errorCode.getDefaultMessage(), cause);
+    public OptiTransitException(ErrorCode errorCode, String message, Map<String, Object> details, Throwable cause) {
+        super(message != null && !message.isBlank() ? message : defaultMessageFor(errorCode), cause);
         this.errorCode = errorCode;
         this.details = details == null ? Collections.emptyMap() : Collections.unmodifiableMap(details);
+    }
+
+    public HttpStatus getHttpStatus() {
+        return resolveHttpStatus(errorCode);
+    }
+
+    public static HttpStatus resolveHttpStatus(ErrorCode errorCode) {
+        return switch (errorCode) {
+            case STOP_NOT_FOUND, ROUTE_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case INVALID_ROUTING_PARAMETER,
+                 UNSUPPORTED_TRANSPORT_MODE,
+                 MISSING_REQUEST_PARAMETER,
+                 INVALID_PARAMETER_TYPE -> HttpStatus.BAD_REQUEST;
+            case ROUTING_ENGINE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case ROUTING_ENGINE_TIMEOUT -> HttpStatus.GATEWAY_TIMEOUT;
+            case INTERNAL_SERVER_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
+        };
+    }
+
+    public static String defaultMessageFor(ErrorCode errorCode) {
+        return switch (errorCode) {
+            case STOP_NOT_FOUND -> "Requested stop was not found.";
+            case ROUTE_NOT_FOUND -> "No route found for the given criteria.";
+            case INVALID_ROUTING_PARAMETER -> "Invalid routing request parameter.";
+            case UNSUPPORTED_TRANSPORT_MODE -> "Unsupported transport mode specified.";
+            case MISSING_REQUEST_PARAMETER -> "Required request parameter is missing.";
+            case INVALID_PARAMETER_TYPE -> "Request parameter has an invalid type.";
+            case ROUTING_ENGINE_UNAVAILABLE -> "Routing engine is currently unavailable.";
+            case ROUTING_ENGINE_TIMEOUT -> "Routing engine did not respond in time.";
+            case INTERNAL_SERVER_ERROR -> "An unexpected server error occurred.";
+        };
     }
 }

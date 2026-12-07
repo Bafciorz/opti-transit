@@ -5,7 +5,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientResponseException;
-import pl.zabawa.optitransit.exceptions.*;
+import pl.zabawa.optitransit.exceptions.ErrorCode;
+import pl.zabawa.optitransit.exceptions.OptiTransitException;
 
 import java.net.SocketTimeoutException;
 import java.util.HashMap;
@@ -26,14 +27,17 @@ public class RoutingEngineErrorParser {
             if (payloadOpt.isPresent()) {
                 return mapPayloadToException(payloadOpt.get());
             }
-            return new InvalidRoutingParameterException("Routing engine rejected request: " + ex.getStatusText());
+            return new OptiTransitException(
+                    ErrorCode.INVALID_ROUTING_PARAMETER,
+                    "Routing engine rejected request: " + ex.getStatusText()
+            );
         }
 
         String serverMessage = payloadOpt
                 .map(RoutingEngineErrorPayload::getErrorMessage)
                 .filter(msg -> !msg.isBlank())
                 .orElse("Routing engine failed with HTTP status " + ex.getStatusCode().value());
-        return new RoutingEngineUnavailableException(serverMessage, ex);
+        return new OptiTransitException(ErrorCode.ROUTING_ENGINE_UNAVAILABLE, serverMessage, ex);
     }
 
     public OptiTransitException parseLogicalError(String errorMessage) {
@@ -45,13 +49,13 @@ public class RoutingEngineErrorParser {
 
     public OptiTransitException parseConnectionError(ResourceAccessException ex) {
         if (isTimeout(ex)) {
-            return new RoutingEngineUnavailableException(
+            return new OptiTransitException(
                     ErrorCode.ROUTING_ENGINE_TIMEOUT,
                     "Routing engine timed out while computing the route.",
                     ex
             );
         }
-        return new RoutingEngineUnavailableException(
+        return new OptiTransitException(
                 ErrorCode.ROUTING_ENGINE_UNAVAILABLE,
                 "Routing engine is currently unavailable.",
                 ex
@@ -61,7 +65,7 @@ public class RoutingEngineErrorParser {
     private OptiTransitException mapPayloadToException(RoutingEngineErrorPayload payload) {
         String message = (payload.getErrorMessage() != null && !payload.getErrorMessage().isBlank())
                 ? payload.getErrorMessage()
-                : ErrorCode.INVALID_ROUTING_PARAMETER.getDefaultMessage();
+                : OptiTransitException.defaultMessageFor(ErrorCode.INVALID_ROUTING_PARAMETER);
 
         String normalizedMsg = message.toLowerCase(Locale.ROOT);
         String code = payload.getErrorCode() != null ? payload.getErrorCode().toUpperCase(Locale.ROOT) : "";
@@ -71,11 +75,16 @@ public class RoutingEngineErrorParser {
             details.put("suggestions", payload.getSuggestions());
         }
 
+        ErrorCode resolvedCode = resolveErrorCode(code, normalizedMsg);
+        return new OptiTransitException(resolvedCode, message, details);
+    }
+
+    private ErrorCode resolveErrorCode(String code, String normalizedMsg) {
         if ("STOP_NOT_FOUND".equals(code)
                 || normalizedMsg.contains("nie znaleziono przystanku")
                 || normalizedMsg.contains("stop not found")
                 || normalizedMsg.contains("nieznany przystanek")) {
-            return new StopNotFoundException(message, details);
+            return ErrorCode.STOP_NOT_FOUND;
         }
 
         if ("ROUTE_NOT_FOUND".equals(code)
@@ -84,16 +93,16 @@ public class RoutingEngineErrorParser {
                 || normalizedMsg.contains("brak połączeń")
                 || normalizedMsg.contains("nie znaleziono trasy")
                 || normalizedMsg.contains("no route")) {
-            return new RouteNotFoundException(message);
+            return ErrorCode.ROUTE_NOT_FOUND;
         }
 
         if ("UNSUPPORTED_TRANSPORT_MODE".equals(code)
                 || normalizedMsg.contains("tryb")
                 || normalizedMsg.contains("mode")) {
-            return new InvalidRoutingParameterException(ErrorCode.UNSUPPORTED_TRANSPORT_MODE, message, details);
+            return ErrorCode.UNSUPPORTED_TRANSPORT_MODE;
         }
 
-        return new InvalidRoutingParameterException(ErrorCode.INVALID_ROUTING_PARAMETER, message, details);
+        return ErrorCode.INVALID_ROUTING_PARAMETER;
     }
 
     private Optional<RoutingEngineErrorPayload> tryReadPayload(String responseBody) {

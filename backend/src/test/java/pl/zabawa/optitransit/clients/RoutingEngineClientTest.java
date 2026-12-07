@@ -9,9 +9,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 import pl.zabawa.optitransit.exceptions.ErrorCode;
-import pl.zabawa.optitransit.exceptions.RouteNotFoundException;
-import pl.zabawa.optitransit.exceptions.RoutingEngineUnavailableException;
-import pl.zabawa.optitransit.exceptions.StopNotFoundException;
+import pl.zabawa.optitransit.exceptions.OptiTransitException;
 import pl.zabawa.optitransit.models.dtos.JourneyDto;
 import pl.zabawa.optitransit.models.dtos.RouteLegDto;
 import pl.zabawa.optitransit.models.requests.RoutePlanRequest;
@@ -167,8 +165,8 @@ class RoutingEngineClientTest {
                 .to("Centrum")
                 .build();
 
-        StopNotFoundException ex = assertThrows(
-                StopNotFoundException.class,
+        OptiTransitException ex = assertThrows(
+                OptiTransitException.class,
                 () -> client.planRoute(request)
         );
         assertEquals(ErrorCode.STOP_NOT_FOUND, ex.getErrorCode());
@@ -194,8 +192,8 @@ class RoutingEngineClientTest {
                 .to("Krucza")
                 .build();
 
-        RouteNotFoundException ex = assertThrows(
-                RouteNotFoundException.class,
+        OptiTransitException ex = assertThrows(
+                OptiTransitException.class,
                 () -> client.planRoute(request)
         );
         assertEquals(ErrorCode.ROUTE_NOT_FOUND, ex.getErrorCode());
@@ -213,8 +211,8 @@ class RoutingEngineClientTest {
                 .to("Krucza")
                 .build();
 
-        RoutingEngineUnavailableException ex = assertThrows(
-                RoutingEngineUnavailableException.class,
+        OptiTransitException ex = assertThrows(
+                OptiTransitException.class,
                 () -> client.planRoute(request)
         );
         assertEquals(ErrorCode.ROUTING_ENGINE_UNAVAILABLE, ex.getErrorCode());

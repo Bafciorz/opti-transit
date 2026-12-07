@@ -8,8 +8,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import pl.zabawa.optitransit.clients.RoutingEngineClient;
 import pl.zabawa.optitransit.exceptions.ErrorCode;
-import pl.zabawa.optitransit.exceptions.InvalidRoutingParameterException;
-import pl.zabawa.optitransit.exceptions.RouteNotFoundException;
+import pl.zabawa.optitransit.exceptions.OptiTransitException;
 import pl.zabawa.optitransit.models.dtos.JourneyDto;
 import pl.zabawa.optitransit.models.dtos.RouteLegDto;
 import pl.zabawa.optitransit.models.entities.StopEntity;
@@ -91,8 +90,8 @@ class RoutingServiceTest {
                 .to("Centrum")
                 .build();
 
-        InvalidRoutingParameterException ex = assertThrows(
-                InvalidRoutingParameterException.class,
+        OptiTransitException ex = assertThrows(
+                OptiTransitException.class,
                 () -> routingService.planRoute(request)
         );
         assertEquals(ErrorCode.INVALID_ROUTING_PARAMETER, ex.getErrorCode());
@@ -107,8 +106,8 @@ class RoutingServiceTest {
                 .excludeModes(List.of("ferry"))
                 .build();
 
-        InvalidRoutingParameterException ex = assertThrows(
-                InvalidRoutingParameterException.class,
+        OptiTransitException ex = assertThrows(
+                OptiTransitException.class,
                 () -> routingService.planRoute(request)
         );
         assertEquals(ErrorCode.UNSUPPORTED_TRANSPORT_MODE, ex.getErrorCode());
@@ -119,15 +118,15 @@ class RoutingServiceTest {
     @Test
     void planRoute_WhenClientThrowsRouteNotFound_ShouldPropagate() {
         when(routingEngineClient.planRoute(any()))
-                .thenThrow(new RouteNotFoundException("Brak polaczen dla podanych filtrow"));
+                .thenThrow(new OptiTransitException(ErrorCode.ROUTE_NOT_FOUND, "Brak polaczen dla podanych filtrow"));
 
         RoutePlanRequest request = RoutePlanRequest.builder()
                 .from("Centrum")
                 .to("Krucza")
                 .build();
 
-        RouteNotFoundException ex = assertThrows(
-                RouteNotFoundException.class,
+        OptiTransitException ex = assertThrows(
+                OptiTransitException.class,
                 () -> routingService.planRoute(request)
         );
         assertEquals(ErrorCode.ROUTE_NOT_FOUND, ex.getErrorCode());
