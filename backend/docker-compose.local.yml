@@ -3,7 +3,7 @@ services:
     image: postgres:16-alpine
     container_name: opti-transit-db-local
     environment:
-      POSTGRES_DB: optitransit_db
+      POSTGRES_DB: opti_transit_pipeline
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgrespassword
     ports:

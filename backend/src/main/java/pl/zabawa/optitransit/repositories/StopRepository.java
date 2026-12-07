@@ -30,7 +30,7 @@ public interface StopRepository extends JpaRepository<StopEntity, String> {
                         sin(radians(:lat)) * sin(radians(s.stop_lat))
                     ))
                 ))::numeric, 1) AS distanceMeters
-            FROM gtfs_stops s
+            FROM public.gtfs_stops s
             WHERE (6371000 * acos(
                     LEAST(1.0, GREATEST(-1.0, 
                         cos(radians(:lat)) * cos(radians(s.stop_lat)) * cos(radians(s.stop_lon) - radians(:lon)) + 
