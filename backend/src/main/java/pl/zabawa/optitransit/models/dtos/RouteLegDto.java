@@ -22,6 +22,9 @@ public class RouteLegDto {
     @JsonAlias("route_short_name")
     private String routeShortName;
 
+    private String routeColor;
+    private String routeTextColor;
+
     @JsonAlias("trip_id")
     private String tripId;
 

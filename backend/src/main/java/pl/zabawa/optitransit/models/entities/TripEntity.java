@@ -28,6 +28,9 @@ public class TripEntity {
     @Column(name = "service_id", nullable = false)
     private String serviceId;
 
+    @Column(name = "shape_id")
+    private String shapeId;
+
     @Column(name = "trip_headsign")
     private String headsign;
 

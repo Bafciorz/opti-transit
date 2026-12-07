@@ -3,6 +3,8 @@ package pl.zabawa.optitransit.services;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import pl.zabawa.optitransit.exceptions.ErrorCode;
+import pl.zabawa.optitransit.exceptions.OptiTransitException;
 import pl.zabawa.optitransit.models.dtos.DepartureDto;
 import pl.zabawa.optitransit.models.dtos.NearbyStopDto;
 import pl.zabawa.optitransit.models.dtos.StopDto;
@@ -14,11 +16,14 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
-import java.util.Optional;
+import java.util.Map;
+import java.util.regex.Pattern;
 
 @Service
 @RequiredArgsConstructor
 public class StopService {
+
+    private static final Pattern TIME_PATTERN = Pattern.compile("^([0-2]?\\d):([0-5]\\d)(?::([0-5]\\d))?$");
 
     private final StopRepository stopRepository;
     private final StopTimeRepository stopTimeRepository;
@@ -36,8 +41,14 @@ public class StopService {
                 .toList();
     }
 
-    public Optional<StopDto> getStopById(String id) {
-        return stopRepository.findById(id).map(this::mapToDto);
+    public StopDto getStopById(String id) {
+        return stopRepository.findById(id)
+                .map(this::mapToDto)
+                .orElseThrow(() -> new OptiTransitException(
+                        ErrorCode.STOP_NOT_FOUND,
+                        "Stop with ID '" + id + "' was not found.",
+                        Map.of("stopId", id)
+                ));
     }
 
     public List<StopDto> getAllStops(int limit) {
@@ -49,6 +60,7 @@ public class StopService {
     }
 
     public List<NearbyStopDto> getNearbyStops(double lat, double lon, double radiusMeters, int limit) {
+        validateCoordinates(lat, lon);
         double sanitizedRadius = Math.clamp(radiusMeters, 50.0, 10000.0);
         int sanitizedLimit = Math.clamp(limit, 1, 50);
 
@@ -64,15 +76,16 @@ public class StopService {
                 .toList();
     }
 
-    public Optional<List<DepartureDto>> getDepartures(String stopId, String time, int limit) {
+    public List<DepartureDto> getDepartures(String stopId, String time, int limit) {
         if (!stopRepository.existsById(stopId)) {
-            return Optional.empty();
+            throw new OptiTransitException(
+                    ErrorCode.STOP_NOT_FOUND,
+                    "Stop with ID '" + stopId + "' was not found.",
+                    Map.of("stopId", stopId)
+            );
         }
 
-        String effectiveTime = (time != null && !time.isBlank())
-                ? time.trim()
-                : LocalTime.now(ZoneId.of("Europe/Warsaw")).format(DateTimeFormatter.ofPattern("HH:mm:ss"));
-
+        String effectiveTime = resolveEffectiveTime(time);
         int sanitizedLimit = Math.clamp(limit, 1, 50);
 
         List<StopTimeRepository.DepartureProjection> departures = stopTimeRepository.findUpcomingDepartures(
@@ -81,11 +94,38 @@ public class StopService {
                 sanitizedLimit
         );
 
-        List<DepartureDto> dtos = departures.stream()
+        return departures.stream()
                 .map(p -> mapToDepartureDto(p, effectiveTime))
                 .toList();
+    }
 
-        return Optional.of(dtos);
+    private void validateCoordinates(double lat, double lon) {
+        if (Double.isNaN(lat) || Double.isNaN(lon) || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
+            throw new OptiTransitException(
+                    ErrorCode.INVALID_COORDINATES,
+                    "Coordinates out of range: lat must be in [-90, 90] and lon in [-180, 180].",
+                    Map.of("lat", lat, "lon", lon)
+            );
+        }
+    }
+
+    private String resolveEffectiveTime(String time) {
+        if (time == null || time.isBlank()) {
+            return LocalTime.now(ZoneId.of("Europe/Warsaw")).format(DateTimeFormatter.ofPattern("HH:mm:ss"));
+        }
+        String trimmed = time.trim();
+        var matcher = TIME_PATTERN.matcher(trimmed);
+        if (!matcher.matches()) {
+            throw new OptiTransitException(
+                    ErrorCode.INVALID_TIME_FORMAT,
+                    "Invalid time format: '" + trimmed + "'. Expected HH:mm or HH:mm:ss.",
+                    Map.of("time", trimmed)
+            );
+        }
+        String hours = matcher.group(1).length() == 1 ? "0" + matcher.group(1) : matcher.group(1);
+        String minutes = matcher.group(2);
+        String seconds = matcher.group(3) != null ? matcher.group(3) : "00";
+        return hours + ":" + minutes + ":" + seconds;
     }
 
     private NearbyStopDto mapToNearbyDto(StopRepository.NearbyStopProjection projection) {

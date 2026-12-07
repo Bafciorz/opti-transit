@@ -6,13 +6,14 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.ResponseEntity;
+import pl.zabawa.optitransit.exceptions.ErrorCode;
+import pl.zabawa.optitransit.exceptions.OptiTransitException;
 import pl.zabawa.optitransit.models.dtos.DepartureDto;
 import pl.zabawa.optitransit.models.dtos.NearbyStopDto;
 import pl.zabawa.optitransit.models.dtos.StopDto;
 import pl.zabawa.optitransit.services.StopService;
 
 import java.util.List;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -28,7 +29,6 @@ class StopControllerTest {
 
     @Test
     void searchStops_ShouldReturnMatchingStops() {
-        // Given
         StopDto stopDto = StopDto.builder()
                 .id("700901")
                 .name("Centrum")
@@ -38,10 +38,8 @@ class StopControllerTest {
                 .build();
         when(stopService.searchStops("Centrum", 10)).thenReturn(List.of(stopDto));
 
-        // When
         ResponseEntity<List<StopDto>> response = stopController.searchStops("Centrum", 10);
 
-        // Then
         assertEquals(200, response.getStatusCode().value());
         assertNotNull(response.getBody());
         assertEquals(1, response.getBody().size());
@@ -50,7 +48,6 @@ class StopControllerTest {
 
     @Test
     void getNearbyStops_ShouldReturnStopsSortedByDistance() {
-        // Given
         NearbyStopDto nearbyStop = NearbyStopDto.builder()
                 .id("700901")
                 .name("Centrum")
@@ -61,10 +58,8 @@ class StopControllerTest {
         when(stopService.getNearbyStops(52.23, 21.01, 500.0, 10))
                 .thenReturn(List.of(nearbyStop));
 
-        // When
         ResponseEntity<List<NearbyStopDto>> response = stopController.getNearbyStops(52.23, 21.01, 500.0, 10);
 
-        // Then
         assertEquals(200, response.getStatusCode().value());
         assertNotNull(response.getBody());
         assertEquals(1, response.getBody().size());
@@ -74,46 +69,41 @@ class StopControllerTest {
 
     @Test
     void getStopById_WhenFound_ShouldReturn200() {
-        // Given
         StopDto stopDto = StopDto.builder().id("700901").name("Centrum").build();
-        when(stopService.getStopById("700901")).thenReturn(Optional.of(stopDto));
+        when(stopService.getStopById("700901")).thenReturn(stopDto);
 
-        // When
         ResponseEntity<StopDto> response = stopController.getStopById("700901");
 
-        // Then
         assertEquals(200, response.getStatusCode().value());
         assertNotNull(response.getBody());
         assertEquals("700901", response.getBody().getId());
     }
 
     @Test
-    void getStopById_WhenNotFound_ShouldReturn404() {
-        // Given
-        when(stopService.getStopById("non_existing")).thenReturn(Optional.empty());
+    void getStopById_WhenNotFound_ShouldPropagateStopNotFoundException() {
+        when(stopService.getStopById("non_existing"))
+                .thenThrow(new OptiTransitException(ErrorCode.STOP_NOT_FOUND, "Stop not found"));
 
-        // When
-        ResponseEntity<StopDto> response = stopController.getStopById("non_existing");
+        OptiTransitException ex = assertThrows(
+                OptiTransitException.class,
+                () -> stopController.getStopById("non_existing")
+        );
 
-        // Then
-        assertEquals(404, response.getStatusCode().value());
+        assertEquals(ErrorCode.STOP_NOT_FOUND, ex.getErrorCode());
     }
 
     @Test
     void getDepartures_WhenFound_ShouldReturn200() {
-        // Given
         DepartureDto departure = DepartureDto.builder()
                 .line("179")
                 .headsign("Os. Kabaty")
                 .departureTime("18:15:00")
                 .minutesToDeparture(10L)
                 .build();
-        when(stopService.getDepartures("700901", "18:05:00", 10)).thenReturn(Optional.of(List.of(departure)));
+        when(stopService.getDepartures("700901", "18:05:00", 10)).thenReturn(List.of(departure));
 
-        // When
         ResponseEntity<List<DepartureDto>> response = stopController.getDepartures("700901", "18:05:00", 10);
 
-        // Then
         assertEquals(200, response.getStatusCode().value());
         assertNotNull(response.getBody());
         assertEquals(1, response.getBody().size());
@@ -122,14 +112,15 @@ class StopControllerTest {
     }
 
     @Test
-    void getDepartures_WhenStopNotFound_ShouldReturn404() {
-        // Given
-        when(stopService.getDepartures("invalid_stop", null, 10)).thenReturn(Optional.empty());
+    void getDepartures_WhenStopNotFound_ShouldPropagateStopNotFoundException() {
+        when(stopService.getDepartures("invalid_stop", null, 10))
+                .thenThrow(new OptiTransitException(ErrorCode.STOP_NOT_FOUND, "Stop not found"));
 
-        // When
-        ResponseEntity<List<DepartureDto>> response = stopController.getDepartures("invalid_stop", null, 10);
+        OptiTransitException ex = assertThrows(
+                OptiTransitException.class,
+                () -> stopController.getDepartures("invalid_stop", null, 10)
+        );
 
-        // Then
-        assertEquals(404, response.getStatusCode().value());
+        assertEquals(ErrorCode.STOP_NOT_FOUND, ex.getErrorCode());
     }
 }
