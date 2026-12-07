@@ -94,6 +94,18 @@ CREATE TABLE IF NOT EXISTS gtfs_calendar_dates (
 );
 
 -- -----------------------------------------------------------------------------
+-- 5b. Częstotliwości kursowania (frequencies.txt — m.in. Metro M1 i M2)
+-- -----------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS gtfs_frequencies (
+    trip_id TEXT NOT NULL,
+    start_time TEXT NOT NULL,
+    end_time TEXT NOT NULL,
+    headway_secs INT NOT NULL,
+    exact_times INT DEFAULT 0,
+    PRIMARY KEY (trip_id, start_time)
+);
+
+-- -----------------------------------------------------------------------------
 -- 6. Geometria przebiegu tras (shapes.txt)
 -- -----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS gtfs_shapes (
