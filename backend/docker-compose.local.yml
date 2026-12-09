@@ -1,15 +1,21 @@
 services:
   postgres-local:
-    image: postgres:16-alpine
+    image: postgres:17-alpine
     container_name: opti-transit-db-local
     environment:
       POSTGRES_DB: opti_transit_pipeline
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgrespassword
+      POSTGRES_PASSWORD: postgres
     ports:
       - "5432:5432"
     volumes:
       - local_pgdata:/var/lib/postgresql/data
+      - ../data_pipeline/sql/schema.sql:/docker-entrypoint-initdb.d/01-gtfs-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d opti_transit_pipeline"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
 volumes:
   local_pgdata:
