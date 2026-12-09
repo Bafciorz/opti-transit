@@ -15,7 +15,7 @@ VALUES
     ('18',  '1', '18',  'PKP Służewiec - Żerań FSO', 0, 'B60000', 'FFFFFF'),
     ('503', '1', '503', 'Natolin Płn. - Konwiktorska', 3, '880E4F', 'FFFFFF'),
     ('M2',  '1', 'M2',  'Bemowo - Bródno', 1, 'C62828', 'FFFFFF')
-ON CONFLICT (route_id) DO NOTHING;
+ON CONFLICT (route_id) DO UPDATE SET route_long_name = EXCLUDED.route_long_name;
 
 -- 3. Przystanki (prawdziwe współrzędne GPS w Warszawie)
 INSERT INTO public.gtfs_stops (stop_id, stop_name, stop_code, platform_code, stop_lat, stop_lon, location_type, wheelchair_boarding, zone_id, town_name, street_name)
@@ -27,7 +27,7 @@ VALUES
     ('701101', 'Rondo Radosława',     '01', '01', 52.2557, 20.9818, 0, 1, '1', 'Warszawa', 'Al. Jana Pawła II'),
     ('100301', 'Dw. Wileński',        '01', '01', 52.2543, 21.0355, 0, 1, '1', 'Warszawa', 'Al. Solidarności'),
     ('701302', 'Pl. Wilsona',         '02', '02', 52.2693, 20.9862, 0, 1, '1', 'Warszawa', 'ul. Słowackiego')
-ON CONFLICT (stop_id) DO NOTHING;
+ON CONFLICT (stop_id) DO UPDATE SET stop_name = EXCLUDED.stop_name, street_name = EXCLUDED.street_name;
 
 -- 4. Geometria tras (shapes) do rysowania na mapie
 INSERT INTO public.gtfs_shapes (shape_id, shape_pt_sequence, shape_pt_lat, shape_pt_lon, shape_dist_traveled)
@@ -58,7 +58,7 @@ VALUES
     ('TRIP_17_EVENING1', '17',  'WD', 'SHP_17_0', 'Winnica',      0, 1),
     ('TRIP_503_EVENING', '503', 'WD', NULL,       'Konwiktorska', 0, 1),
     ('TRIP_M2_EVENING',  'M2',  'WD', 'SHP_M2_0', 'Bródno',       0, 1)
-ON CONFLICT (trip_id) DO NOTHING;
+ON CONFLICT (trip_id) DO UPDATE SET trip_headsign = EXCLUDED.trip_headsign;
 
 -- 6. Rozkład jazdy (stop_times) — godziny poranne i wieczorne (aż do 23:45), żeby zawsze było widać odjazdy
 INSERT INTO public.gtfs_stop_times (trip_id, stop_sequence, stop_id, arrival_time, departure_time)
