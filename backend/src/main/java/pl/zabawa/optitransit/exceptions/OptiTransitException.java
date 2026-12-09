@@ -40,7 +40,7 @@ public class OptiTransitException extends RuntimeException {
 
     public static HttpStatus resolveHttpStatus(ErrorCode errorCode) {
         return switch (errorCode) {
-            case STOP_NOT_FOUND, ROUTE_NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case STOP_NOT_FOUND, ROUTE_NOT_FOUND, TRIP_NOT_FOUND, SHAPE_NOT_FOUND -> HttpStatus.NOT_FOUND;
             case INVALID_ROUTING_PARAMETER,
                  UNSUPPORTED_TRANSPORT_MODE,
                  INVALID_COORDINATES,
@@ -57,6 +57,8 @@ public class OptiTransitException extends RuntimeException {
         return switch (errorCode) {
             case STOP_NOT_FOUND -> "Requested stop was not found.";
             case ROUTE_NOT_FOUND -> "No route found for the given criteria.";
+            case TRIP_NOT_FOUND -> "Requested trip was not found.";
+            case SHAPE_NOT_FOUND -> "Requested route shape geometry was not found.";
             case INVALID_ROUTING_PARAMETER -> "Invalid routing request parameter.";
             case UNSUPPORTED_TRANSPORT_MODE -> "Unsupported transport mode specified.";
             case INVALID_COORDINATES -> "Latitude or longitude is out of valid range.";
