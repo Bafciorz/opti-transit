@@ -7,7 +7,7 @@ import jakarta.persistence.Table;
 import lombok.*;
 
 @Entity
-@Table(name = "gtfs_stops")
+@Table(name = "gtfs_stops", schema = "public")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -42,4 +42,19 @@ public class StopEntity {
 
     @Column(name = "wheelchair_boarding")
     private Integer wheelchairBoarding;
+
+    @Column(name = "location_type")
+    private Integer locationType;
+
+    @Column(name = "parent_station")
+    private String parentStation;
+
+    @Column(name = "zone_id")
+    private String zoneId;
+
+    @Column(name = "stop_name_stem")
+    private String stopNameStem;
+
+    @Column(name = "street_name")
+    private String streetName;
 }

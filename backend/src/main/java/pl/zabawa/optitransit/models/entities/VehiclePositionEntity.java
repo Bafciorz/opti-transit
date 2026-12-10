@@ -6,7 +6,7 @@ import lombok.*;
 import java.time.Instant;
 
 @Entity
-@Table(name = "vehicle_positions")
+@Table(name = "vehicle_positions", schema = "public")
 @Getter
 @Setter
 @NoArgsConstructor
@@ -16,13 +16,12 @@ import java.time.Instant;
 @EqualsAndHashCode(onlyExplicitlyIncluded = true)
 public class VehiclePositionEntity {
 
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    @EmbeddedId
     @EqualsAndHashCode.Include
-    private Long id;
+    private VehiclePositionId id;
 
-    @Column(name = "vehicle_id", nullable = false)
-    private String vehicleId;
+    @Column(name = "fetched_at", nullable = false)
+    private Instant fetchedAt;
 
     @Column(name = "route_id")
     private String routeId;
@@ -36,6 +35,6 @@ public class VehiclePositionEntity {
     @Column(name = "longitude", nullable = false)
     private Double longitude;
 
-    @Column(name = "time", nullable = false)
-    private Instant time;
+    @Column(name = "vehicle_label")
+    private String vehicleLabel;
 }

@@ -23,9 +23,9 @@ public interface StopTimeRepository extends JpaRepository<StopTimeEntity, StopTi
                 t.wheelchair_accessible AS wheelchairAccessible,
                 t.trip_id AS tripId,
                 st.stop_id AS stopId
-            FROM gtfs_stop_times st
-            JOIN gtfs_trips t ON st.trip_id = t.trip_id
-            JOIN gtfs_routes r ON t.route_id = r.route_id
+            FROM public.gtfs_stop_times st
+            JOIN public.gtfs_trips t ON st.trip_id = t.trip_id
+            JOIN public.gtfs_routes r ON t.route_id = r.route_id
             WHERE st.stop_id = :stopId 
               AND st.departure_time >= :time
             ORDER BY st.departure_time ASC

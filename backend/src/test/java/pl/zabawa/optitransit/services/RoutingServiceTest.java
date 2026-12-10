@@ -11,15 +11,18 @@ import pl.zabawa.optitransit.exceptions.ErrorCode;
 import pl.zabawa.optitransit.exceptions.OptiTransitException;
 import pl.zabawa.optitransit.models.dtos.JourneyDto;
 import pl.zabawa.optitransit.models.dtos.RouteLegDto;
+import pl.zabawa.optitransit.models.entities.RouteEntity;
 import pl.zabawa.optitransit.models.entities.StopEntity;
 import pl.zabawa.optitransit.models.requests.RoutePlanRequest;
 import pl.zabawa.optitransit.models.responses.RoutePlanResponse;
+import pl.zabawa.optitransit.repositories.RouteRepository;
 import pl.zabawa.optitransit.repositories.StopRepository;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.anyIterable;
 import static org.mockito.Mockito.*;
 
@@ -32,11 +35,14 @@ class RoutingServiceTest {
     @Mock
     private StopRepository stopRepository;
 
+    @Mock
+    private RouteRepository routeRepository;
+
     @InjectMocks
     private RoutingService routingService;
 
     @Test
-    void planRoute_ShouldSanitizeParamsAndEnrichStopCoordinates() {
+    void planRoute_ShouldSanitizeParamsAndEnrichStopCoordinatesAndRouteColors() {
         RouteLegDto leg = RouteLegDto.builder()
                 .type("TRANSIT")
                 .mode("TRAM")
@@ -55,6 +61,9 @@ class RoutingServiceTest {
         when(stopRepository.findAllById(anyIterable())).thenReturn(List.of(
                 StopEntity.builder().id("701308").name("Centrum").latitude(52.2301).longitude(21.0115).build(),
                 StopEntity.builder().id("701406").name("Metro Świętokrzyska").latitude(52.2355).longitude(21.0085).build()
+        ));
+        when(routeRepository.findByShortNameIn(anyCollection())).thenReturn(List.of(
+                RouteEntity.builder().id("18").shortName("18").routeType(0).routeColor("B60000").routeTextColor("FFFFFF").build()
         ));
 
         RoutePlanRequest request = RoutePlanRequest.builder()
@@ -81,6 +90,8 @@ class RoutingServiceTest {
         assertEquals(21.0115, enrichedLeg.getFromLongitude());
         assertEquals(52.2355, enrichedLeg.getToLatitude());
         assertEquals(21.0085, enrichedLeg.getToLongitude());
+        assertEquals("#B60000", enrichedLeg.getRouteColor());
+        assertEquals("#FFFFFF", enrichedLeg.getRouteTextColor());
     }
 
     @Test

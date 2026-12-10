@@ -7,7 +7,7 @@ import jakarta.persistence.Table;
 import lombok.*;
 
 @Entity
-@Table(name = "gtfs_routes")
+@Table(name = "gtfs_routes", schema = "public")
 @Getter
 @Setter
 @NoArgsConstructor

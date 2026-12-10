@@ -29,9 +29,7 @@ public class StopController implements StopEndpoint {
 
     @Override
     public ResponseEntity<StopDto> getStopById(String id) {
-        return stopService.getStopById(id)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+        return ResponseEntity.ok(stopService.getStopById(id));
     }
 
     @Override
@@ -41,8 +39,6 @@ public class StopController implements StopEndpoint {
 
     @Override
     public ResponseEntity<List<DepartureDto>> getDepartures(String id, String time, int limit) {
-        return stopService.getDepartures(id, time, limit)
-                .map(ResponseEntity::ok)
-                .orElse(ResponseEntity.notFound().build());
+        return ResponseEntity.ok(stopService.getDepartures(id, time, limit));
     }
 }

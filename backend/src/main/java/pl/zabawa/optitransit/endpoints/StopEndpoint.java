@@ -40,7 +40,8 @@ public interface StopEndpoint {
             description = "Returns a list of stops located within the specified radius around the given latitude and longitude, sorted by distance."
     )
     @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Successfully retrieved nearby stops")
+            @ApiResponse(responseCode = "200", description = "Successfully retrieved nearby stops"),
+            @ApiResponse(responseCode = "400", description = "Invalid GPS coordinates")
     })
     @GetMapping("/nearby")
     ResponseEntity<List<NearbyStopDto>> getNearbyStops(
@@ -87,6 +88,7 @@ public interface StopEndpoint {
     )
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Successfully retrieved departures"),
+            @ApiResponse(responseCode = "400", description = "Invalid time format"),
             @ApiResponse(responseCode = "404", description = "Stop not found")
     })
     @GetMapping("/{id}/departures")

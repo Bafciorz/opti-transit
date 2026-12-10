@@ -4,7 +4,7 @@ services:
     container_name: opti-transit-dev-db
     restart: always
     environment:
-      POSTGRES_DB: opti_transit_backend
+      POSTGRES_DB: opti_transit_pipeline
       POSTGRES_USER: dev_user
       POSTGRES_PASSWORD: dev_password
     volumes:
@@ -12,7 +12,7 @@ services:
     ports:
       - "5432:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U dev_user -d opti_transit_backend"]
+      test: ["CMD-SHELL", "pg_isready -U dev_user -d opti_transit_pipeline"]
       interval: 5s
       timeout: 5s
       retries: 5
@@ -53,9 +53,11 @@ services:
       SPRING_PROFILES_ACTIVE: dev
       DB_HOST: backend-db
       DB_PORT: 5432
-      DB_NAME: opti_transit_backend
+      DB_NAME: opti_transit_pipeline
+      DB_BACKEND_SCHEMA: backend
       DB_USER: dev_user
       DB_PASSWORD: dev_password
+      ROUTING_ENGINE_URL: ${ROUTING_ENGINE_URL:-http://routing-engine:8081}
     ports:
       - "8080:8080"
     networks:

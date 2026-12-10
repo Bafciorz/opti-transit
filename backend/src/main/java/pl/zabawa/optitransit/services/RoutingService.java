@@ -7,10 +7,12 @@ import pl.zabawa.optitransit.exceptions.ErrorCode;
 import pl.zabawa.optitransit.exceptions.OptiTransitException;
 import pl.zabawa.optitransit.models.dtos.JourneyDto;
 import pl.zabawa.optitransit.models.dtos.RouteLegDto;
+import pl.zabawa.optitransit.models.entities.RouteEntity;
 import pl.zabawa.optitransit.models.entities.StopEntity;
 import pl.zabawa.optitransit.models.requests.RoutePlanRequest;
 import pl.zabawa.optitransit.models.responses.RoutePlanResponse;
 import pl.zabawa.optitransit.models.responses.RoutingEngineHealthResponse;
+import pl.zabawa.optitransit.repositories.RouteRepository;
 import pl.zabawa.optitransit.repositories.StopRepository;
 
 import java.util.*;
@@ -25,11 +27,12 @@ public class RoutingService {
 
     private final RoutingEngineClient routingEngineClient;
     private final StopRepository stopRepository;
+    private final RouteRepository routeRepository;
 
     public RoutePlanResponse planRoute(RoutePlanRequest request) {
         RoutePlanRequest sanitized = validateAndSanitize(request);
         RoutePlanResponse response = routingEngineClient.planRoute(sanitized);
-        enrichStopCoordinates(response);
+        enrichJourneys(response);
         return response;
     }
 
@@ -93,12 +96,13 @@ public class RoutingService {
         return normalized;
     }
 
-    private void enrichStopCoordinates(RoutePlanResponse response) {
+    private void enrichJourneys(RoutePlanResponse response) {
         if (response.getJourneys() == null || response.getJourneys().isEmpty()) {
             return;
         }
 
         Set<String> stopIds = new HashSet<>();
+        Set<String> routeShortNames = new HashSet<>();
         for (JourneyDto journey : response.getJourneys()) {
             if (journey.getLegs() == null) {
                 continue;
@@ -110,19 +114,23 @@ public class RoutingService {
                 if (leg.getToStopId() != null && !leg.getToStopId().isBlank()) {
                     stopIds.add(leg.getToStopId());
                 }
+                if ("TRANSIT".equalsIgnoreCase(leg.getType())
+                        && leg.getRouteShortName() != null
+                        && !leg.getRouteShortName().isBlank()) {
+                    routeShortNames.add(leg.getRouteShortName());
+                }
             }
         }
 
-        if (stopIds.isEmpty()) {
-            return;
-        }
+        Map<String, StopEntity> stopsById = stopIds.isEmpty()
+                ? Map.of()
+                : stopRepository.findAllById(stopIds).stream()
+                        .collect(Collectors.toMap(StopEntity::getId, Function.identity()));
 
-        Map<String, StopEntity> stopsById = stopRepository.findAllById(stopIds).stream()
-                .collect(Collectors.toMap(StopEntity::getId, Function.identity()));
-
-        if (stopsById.isEmpty()) {
-            return;
-        }
+        Map<String, RouteEntity> routesByShortName = routeShortNames.isEmpty()
+                ? Map.of()
+                : routeRepository.findByShortNameIn(routeShortNames).stream()
+                        .collect(Collectors.toMap(RouteEntity::getShortName, Function.identity(), (first, ignored) -> first));
 
         for (JourneyDto journey : response.getJourneys()) {
             if (journey.getLegs() == null) {
@@ -139,8 +147,23 @@ public class RoutingService {
                     leg.setToLatitude(toStop.getLatitude());
                     leg.setToLongitude(toStop.getLongitude());
                 }
+                if ("TRANSIT".equalsIgnoreCase(leg.getType()) && leg.getRouteShortName() != null) {
+                    RouteEntity route = routesByShortName.get(leg.getRouteShortName());
+                    if (route != null) {
+                        leg.setRouteColor(formatHexColor(route.getRouteColor(), "#000000"));
+                        leg.setRouteTextColor(formatHexColor(route.getRouteTextColor(), "#FFFFFF"));
+                    }
+                }
             }
         }
+    }
+
+    private String formatHexColor(String rawColor, String fallback) {
+        if (rawColor == null || rawColor.isBlank()) {
+            return fallback;
+        }
+        String trimmed = rawColor.trim();
+        return trimmed.startsWith("#") ? trimmed : "#" + trimmed;
     }
 
     private String trimToNull(String value) {
