@@ -3,6 +3,8 @@ package pl.zabawa.optitransit.exceptions;
 public enum ErrorCode {
     STOP_NOT_FOUND,
     ROUTE_NOT_FOUND,
+    TRIP_NOT_FOUND,
+    SHAPE_NOT_FOUND,
     INVALID_ROUTING_PARAMETER,
     UNSUPPORTED_TRANSPORT_MODE,
     INVALID_COORDINATES,
