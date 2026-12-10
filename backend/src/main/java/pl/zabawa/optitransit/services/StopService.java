@@ -12,9 +12,11 @@ import pl.zabawa.optitransit.models.entities.StopEntity;
 import pl.zabawa.optitransit.repositories.StopRepository;
 import pl.zabawa.optitransit.repositories.StopTimeRepository;
 
+import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -23,6 +25,7 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 public class StopService {
 
+    private static final ZoneId WARSAW_ZONE = ZoneId.of("Europe/Warsaw");
     private static final Pattern TIME_PATTERN = Pattern.compile("^([0-2]?\\d):([0-5]\\d)(?::([0-5]\\d))?$");
 
     private final StopRepository stopRepository;
@@ -76,7 +79,7 @@ public class StopService {
                 .toList();
     }
 
-    public List<DepartureDto> getDepartures(String stopId, String time, int limit) {
+    public List<DepartureDto> getDepartures(String stopId, String date, String time, int limit) {
         if (!stopRepository.existsById(stopId)) {
             throw new OptiTransitException(
                     ErrorCode.STOP_NOT_FOUND,
@@ -85,11 +88,13 @@ public class StopService {
             );
         }
 
+        LocalDate effectiveDate = resolveEffectiveDate(date);
         String effectiveTime = resolveEffectiveTime(time);
         int sanitizedLimit = Math.clamp(limit, 1, 50);
 
         List<StopTimeRepository.DepartureProjection> departures = stopTimeRepository.findUpcomingDepartures(
                 stopId,
+                effectiveDate,
                 effectiveTime,
                 sanitizedLimit
         );
@@ -109,9 +114,25 @@ public class StopService {
         }
     }
 
+    private LocalDate resolveEffectiveDate(String date) {
+        if (date == null || date.isBlank()) {
+            return LocalDate.now(WARSAW_ZONE);
+        }
+        String trimmed = date.trim();
+        try {
+            return LocalDate.parse(trimmed, DateTimeFormatter.ISO_LOCAL_DATE);
+        } catch (DateTimeParseException ex) {
+            throw new OptiTransitException(
+                    ErrorCode.INVALID_DATE_FORMAT,
+                    "Invalid date format: '" + trimmed + "'. Expected YYYY-MM-DD.",
+                    Map.of("date", trimmed)
+            );
+        }
+    }
+
     private String resolveEffectiveTime(String time) {
         if (time == null || time.isBlank()) {
-            return LocalTime.now(ZoneId.of("Europe/Warsaw")).format(DateTimeFormatter.ofPattern("HH:mm:ss"));
+            return LocalTime.now(WARSAW_ZONE).format(DateTimeFormatter.ofPattern("HH:mm:ss"));
         }
         String trimmed = time.trim();
         var matcher = TIME_PATTERN.matcher(trimmed);

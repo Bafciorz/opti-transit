@@ -100,9 +100,9 @@ class StopControllerTest {
                 .departureTime("18:15:00")
                 .minutesToDeparture(10L)
                 .build();
-        when(stopService.getDepartures("700901", "18:05:00", 10)).thenReturn(List.of(departure));
+        when(stopService.getDepartures("700901", "2026-12-10", "18:05:00", 10)).thenReturn(List.of(departure));
 
-        ResponseEntity<List<DepartureDto>> response = stopController.getDepartures("700901", "18:05:00", 10);
+        ResponseEntity<List<DepartureDto>> response = stopController.getDepartures("700901", "2026-12-10", "18:05:00", 10);
 
         assertEquals(200, response.getStatusCode().value());
         assertNotNull(response.getBody());
@@ -113,12 +113,12 @@ class StopControllerTest {
 
     @Test
     void getDepartures_WhenStopNotFound_ShouldPropagateStopNotFoundException() {
-        when(stopService.getDepartures("invalid_stop", null, 10))
+        when(stopService.getDepartures("invalid_stop", null, null, 10))
                 .thenThrow(new OptiTransitException(ErrorCode.STOP_NOT_FOUND, "Stop not found"));
 
         OptiTransitException ex = assertThrows(
                 OptiTransitException.class,
-                () -> stopController.getDepartures("invalid_stop", null, 10)
+                () -> stopController.getDepartures("invalid_stop", null, null, 10)
         );
 
         assertEquals(ErrorCode.STOP_NOT_FOUND, ex.getErrorCode());

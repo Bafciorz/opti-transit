@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 import pl.zabawa.optitransit.models.entities.StopTimeEntity;
 import pl.zabawa.optitransit.models.entities.StopTimeId;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @Repository
@@ -26,6 +27,10 @@ public interface StopTimeRepository extends JpaRepository<StopTimeEntity, StopTi
             FROM public.gtfs_stop_times st
             JOIN public.gtfs_trips t ON st.trip_id = t.trip_id
             JOIN public.gtfs_routes r ON t.route_id = r.route_id
+            JOIN public.gtfs_calendar_dates cd
+              ON cd.service_id = t.service_id
+             AND cd.date = :date
+             AND cd.exception_type = 1
             WHERE st.stop_id = :stopId 
               AND st.departure_time >= :time
             ORDER BY st.departure_time ASC
@@ -33,6 +38,7 @@ public interface StopTimeRepository extends JpaRepository<StopTimeEntity, StopTi
             """, nativeQuery = true)
     List<DepartureProjection> findUpcomingDepartures(
             @Param("stopId") String stopId,
+            @Param("date") LocalDate date,
             @Param("time") String time,
             @Param("limit") int limit
     );

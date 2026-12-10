@@ -49,7 +49,12 @@ VALUES
     ('SHP_M2_0', 4, 52.2543, 21.0355, 3300.0)
 ON CONFLICT (shape_id, shape_pt_sequence) DO NOTHING;
 
--- 5. Kursy (trips)
+-- 5. Kalendarz kursowania (gtfs_calendar_dates — aktywna usługa WD na dzisiaj)
+INSERT INTO public.gtfs_calendar_dates (service_id, date, exception_type)
+VALUES ('WD', CURRENT_DATE, 1)
+ON CONFLICT (service_id, date) DO UPDATE SET exception_type = EXCLUDED.exception_type;
+
+-- 6. Kursy (trips)
 INSERT INTO public.gtfs_trips (trip_id, route_id, service_id, shape_id, trip_headsign, direction_id, wheelchair_accessible)
 VALUES
     ('TRIP_18_MORNING',  '18',  'WD', 'SHP_18_0', 'Żerań FSO',    0, 1),
