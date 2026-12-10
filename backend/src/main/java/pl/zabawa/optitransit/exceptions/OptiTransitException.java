@@ -44,6 +44,7 @@ public class OptiTransitException extends RuntimeException {
             case INVALID_ROUTING_PARAMETER,
                  UNSUPPORTED_TRANSPORT_MODE,
                  INVALID_COORDINATES,
+                 INVALID_DATE_FORMAT,
                  INVALID_TIME_FORMAT,
                  MISSING_REQUEST_PARAMETER,
                  INVALID_PARAMETER_TYPE -> HttpStatus.BAD_REQUEST;
@@ -62,6 +63,7 @@ public class OptiTransitException extends RuntimeException {
             case INVALID_ROUTING_PARAMETER -> "Invalid routing request parameter.";
             case UNSUPPORTED_TRANSPORT_MODE -> "Unsupported transport mode specified.";
             case INVALID_COORDINATES -> "Latitude or longitude is out of valid range.";
+            case INVALID_DATE_FORMAT -> "Date must be formatted as YYYY-MM-DD.";
             case INVALID_TIME_FORMAT -> "Time must be formatted as HH:mm or HH:mm:ss.";
             case MISSING_REQUEST_PARAMETER -> "Required request parameter is missing.";
             case INVALID_PARAMETER_TYPE -> "Request parameter has an invalid type.";

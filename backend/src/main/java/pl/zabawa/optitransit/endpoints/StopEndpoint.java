@@ -88,14 +88,16 @@ public interface StopEndpoint {
     )
     @ApiResponses(value = {
             @ApiResponse(responseCode = "200", description = "Successfully retrieved departures"),
-            @ApiResponse(responseCode = "400", description = "Invalid time format"),
+            @ApiResponse(responseCode = "400", description = "Invalid date or time format"),
             @ApiResponse(responseCode = "404", description = "Stop not found")
     })
     @GetMapping("/{id}/departures")
     ResponseEntity<List<DepartureDto>> getDepartures(
             @Parameter(description = "GTFS Stop ID", example = "700901")
             @PathVariable String id,
-            @Parameter(description = "Time in HH:mm:ss format (defaults to current Warsaw time)", example = "18:00:00")
+            @Parameter(description = "Date in YYYY-MM-DD format (defaults to current Warsaw date)", example = "2026-12-10")
+            @RequestParam(required = false) String date,
+            @Parameter(description = "Time in HH:mm or HH:mm:ss format (defaults to current Warsaw time)", example = "18:00:00")
             @RequestParam(required = false) String time,
             @Parameter(description = "Maximum number of departures to return", example = "10")
             @RequestParam(defaultValue = "10") int limit

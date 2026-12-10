@@ -38,7 +38,7 @@ public class StopController implements StopEndpoint {
     }
 
     @Override
-    public ResponseEntity<List<DepartureDto>> getDepartures(String id, String time, int limit) {
-        return ResponseEntity.ok(stopService.getDepartures(id, time, limit));
+    public ResponseEntity<List<DepartureDto>> getDepartures(String id, String date, String time, int limit) {
+        return ResponseEntity.ok(stopService.getDepartures(id, date, time, limit));
     }
 }
