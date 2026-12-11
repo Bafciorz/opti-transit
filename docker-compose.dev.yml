@@ -64,6 +64,31 @@ services:
     networks:
       - opti-network
 
+  routing-engine:
+    image: ghcr.io/bafciorz/opti-transit-routing-engine:dev
+    build: ./routing_engine
+    container_name: opti-transit-dev-routing-engine
+    restart: always
+    depends_on:
+      backend-db:
+        condition: service_healthy
+    command: ["--serve"]
+    environment:
+      DB_HOST: backend-db
+      DB_PORT: 5432
+      DB_NAME: opti_transit_pipeline
+      DB_USER: dev_user
+      DB_PASSWORD: dev_password
+      PORT: 8081
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    networks:
+      - opti-network
+
 networks:
   opti-network:
     driver: bridge

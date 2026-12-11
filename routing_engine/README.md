@@ -16,16 +16,19 @@ routing_engine/
 │   ├── gtfs_data.hpp      # Struktury wejściowe dla tabel GTFS
 │   ├── pg_loader.hpp      # Konfiguracja i loader PostgreSQL (libpq)
 │   ├── graph_builder.hpp  # Interfejs GraphBuilder (etapy budowy grafu i grup)
-│   └── router.hpp         # TransitRouter, RouteQuery, RoutingResponse, CLI parser
+│   ├── router.hpp         # TransitRouter, RouteQuery, RoutingResponse, CLI parser
+│   └── http_server.hpp    # GraphStore i wielowątkowy serwer HTTP/1.1 (--serve)
 ├── src/
 │   ├── graph.cpp          # TransitGraph::validate() + normalizacja nazw przystanków
 │   ├── pg_loader.cpp      # Transakcja REPEATABLE READ READ ONLY + strumieniowy odczyt gtfs_stop_times
 │   ├── graph_builder.cpp  # Budowa Parteru, grup przystanków, Pięter, CSR połączeń, siatki WALK
 │   ├── router.cpp         # Warstwowy Time-Dependent A*, obsługa dni tygodnia, grupowanie linii
-│   └── main.cpp           # CLI ładujące graf z bazy + wyszukiwanie tras i tryb --interactive
+│   ├── http_server.cpp    # REST API (/health, /route, /stops/search, /reload)
+│   └── main.cpp           # CLI + tryb --interactive + tryb serwera HTTP (--serve)
 └── tests/
     ├── test_graph_builder.cpp
     ├── test_router.cpp
+    ├── test_http_server.cpp
     └── benchmark_router.cpp
 ```
 
@@ -59,11 +62,14 @@ Zmienne środowiskowe (domyślne wartości zgodne z `data_pipeline/db.py`):
 
 # Tryb interaktywny (graf w RAM ładowany raz; obsługuje też komendę 'search <fraza>'):
 ./routing_engine/build/opti_graph_builder_cli --interactive
+
+# Tryb serwera HTTP REST dla backendu Spring Boot (domyślnie port $PORT lub 8081):
+./routing_engine/build/opti_graph_builder_cli --serve
 ```
 
-Lub przez Docker (buduje obraz, uruchamia testy `ctest` i uruchamia CLI):
+Lub przez Docker (buduje obraz, uruchamia testy `ctest` i uruchamia CLI / serwer HTTP):
 
 ```bash
 docker build -t opti-transit-routing ./routing_engine
-docker run --rm --network host -e DB_HOST=localhost -e DB_NAME=opti_transit_pipeline opti-transit-routing --help
+docker run --rm --network host -e DB_HOST=localhost -e DB_NAME=opti_transit_pipeline -e PORT=8081 opti-transit-routing --serve
 ```

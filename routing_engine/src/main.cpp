@@ -1,14 +1,134 @@
 #include "opti/graph_builder.hpp"
+#include "opti/http_server.hpp"
 #include "opti/pg_loader.hpp"
 #include "opti/router.hpp"
 
+#include <atomic>
 #include <chrono>
+#include <csignal>
+#include <cstdlib>
 #include <iostream>
+#include <memory>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
+
+std::atomic<bool> g_shutdown_requested{false};
+
+void handle_shutdown_signal(int) {
+    g_shutdown_requested.store(true);
+}
+
+uint16_t resolve_http_port(uint16_t cli_port) {
+    if (cli_port > 0) {
+        return cli_port;
+    }
+    if (const char* env_port = std::getenv("PORT")) {
+        try {
+            size_t idx = 0;
+            const std::string raw(env_port);
+            const long val = std::stol(raw, &idx);
+            if (!raw.empty() && idx == raw.size() && val >= 1 && val <= 65535) {
+                return static_cast<uint16_t>(val);
+            }
+        } catch (const std::exception&) {
+        }
+    }
+    return 8081;
+}
+
+void print_graph_stats(
+    const opti::routing::TransitGraph& graph,
+    const opti::routing::GraphBuildStats& stats,
+    long long build_ms
+) {
+    using namespace opti::routing;
+    const double mem_mb = static_cast<double>(
+        graph.nodes.size() * sizeof(Node) +
+        graph.first_edge.size() * sizeof(uint32_t) +
+        graph.edges.size() * sizeof(Edge) +
+        graph.transit_edges.size() * sizeof(TransitEdgeMeta) +
+        graph.connections.size() * sizeof(TripConnection) +
+        graph.trip_first_ref.size() * sizeof(uint32_t) +
+        graph.trip_conn_indices.size() * sizeof(uint32_t)
+    ) / (1024.0 * 1024.0);
+
+    std::cout << "[opti-routing] Graf zbudowany i zwalidowany poprawnie w " << build_ms << " ms\n"
+              << "  - Wierzcholki Parter: " << stats.parter_nodes
+              << " (grupy przystankowe: " << graph.num_stop_groups << ")\n"
+              << "  - Wierzcholki Pietra: " << stats.floor_nodes
+              << " (wzorcow tras: " << graph.num_patterns << ")\n"
+              << "  - Krawedzie BOARD:    " << stats.board_edges << "\n"
+              << "  - Krawedzie ALIGHT:   " << stats.alight_edges << "\n"
+              << "  - Krawedzie WALK:     " << stats.walk_edges << "\n"
+              << "  - Krawedzie TRANSIT:  " << stats.transit_edges << "\n"
+              << "  - Polaczenia (conn):  " << stats.connections << "\n"
+              << "  - Kursy zaladowane:   " << stats.trips_loaded
+              << " (pominiete: " << stats.trips_skipped << ")\n"
+              << "  - Fizyczne odcinki:   " << stats.physical_segments << "\n"
+              << "  - Szacowany RAM CSR:  " << mem_mb << " MB\n";
+}
+
+std::shared_ptr<const opti::routing::TransitGraph> load_and_build_graph(
+    const opti::routing::PgConnectionConfig& cfg,
+    uint64_t version,
+    bool require_non_empty_stops,
+    opti::routing::GraphBuildStats* stats_out,
+    std::string* error_out
+) {
+    using namespace opti::routing;
+    try {
+        std::cout << "[opti-routing] Laczenie z PostgreSQL: "
+                  << cfg.host << ":" << cfg.port << "/" << cfg.dbname << "\n";
+
+        const auto t0 = std::chrono::steady_clock::now();
+        PostgresGtfsLoader loader(cfg);
+        GtfsDataset dataset = loader.load_dataset();
+        const auto t1 = std::chrono::steady_clock::now();
+
+        std::cout << "[opti-routing] Wczytano z DB: stops=" << dataset.stops.size()
+                  << ", routes=" << dataset.routes.size()
+                  << ", trips=" << dataset.trips.size()
+                  << ", stop_times=" << dataset.stop_times.size()
+                  << ", calendar_dates=" << dataset.calendar_dates.size()
+                  << " (" << std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count() << " ms)\n";
+
+        if (require_non_empty_stops && dataset.stops.empty()) {
+            if (error_out) {
+                *error_out = "Database has no stops yet (waiting for GTFS pipeline sync)";
+            }
+            return nullptr;
+        }
+
+        GraphBuildStats local_stats;
+        GraphBuildOptions opts;
+        opts.version = version;
+        auto graph = std::make_shared<TransitGraph>(GraphBuilder::build(dataset, opts, &local_stats));
+        const auto t2 = std::chrono::steady_clock::now();
+
+        std::string validation_error;
+        if (!graph->validate(&validation_error)) {
+            if (error_out) {
+                *error_out = "Graph validation failed: " + validation_error;
+            }
+            return nullptr;
+        }
+
+        print_graph_stats(*graph, local_stats, std::chrono::duration_cast<std::chrono::milliseconds>(t2 - t1).count());
+        if (stats_out) {
+            *stats_out = local_stats;
+        }
+        return graph;
+    } catch (const std::exception& ex) {
+        if (error_out) {
+            *error_out = ex.what();
+        }
+        return nullptr;
+    }
+}
 
 std::vector<std::string> split_shell_tokens(const std::string& line) {
     std::vector<std::string> tokens;
@@ -62,56 +182,81 @@ int main(int argc, char** argv) {
 
     try {
         const auto cfg = PgConnectionConfig::from_env();
-        std::cout << "[opti-routing] Laczenie z PostgreSQL: "
-                  << cfg.host << ":" << cfg.port << "/" << cfg.dbname << "\n";
 
-        const auto t0 = std::chrono::steady_clock::now();
-        PostgresGtfsLoader loader(cfg);
-        GtfsDataset dataset = loader.load_dataset();
-        const auto t1 = std::chrono::steady_clock::now();
+        if (cli.serve_http) {
+            std::signal(SIGINT, handle_shutdown_signal);
+            std::signal(SIGTERM, handle_shutdown_signal);
 
-        std::cout << "[opti-routing] Wczytano z DB: stops=" << dataset.stops.size()
-                  << ", routes=" << dataset.routes.size()
-                  << ", trips=" << dataset.trips.size()
-                  << ", stop_times=" << dataset.stop_times.size()
-                  << ", calendar_dates=" << dataset.calendar_dates.size()
-                  << " (" << std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count() << " ms)\n";
+            const uint16_t port = resolve_http_port(cli.http_port);
+            GraphStore store("Graph is still loading");
+            std::atomic<uint64_t> next_version{1};
 
-        GraphBuildStats stats;
-        TransitGraph graph = GraphBuilder::build(dataset, GraphBuildOptions{}, &stats);
-        const auto t2 = std::chrono::steady_clock::now();
+            HttpServerOptions server_opts;
+            server_opts.bind_address = "0.0.0.0";
+            server_opts.port = port;
+            server_opts.reload_cb = [&]() -> ReloadResult {
+                GraphBuildStats stats;
+                std::string err;
+                const uint64_t ver = next_version.fetch_add(1);
+                auto new_graph = load_and_build_graph(cfg, ver, true, &stats, &err);
+                if (!new_graph) {
+                    return ReloadResult{
+                        .ok = false,
+                        .message = err.empty() ? "Reload failed" : err
+                    };
+                }
+                const uint32_t groups = new_graph->num_stop_groups;
+                store.set_ready(new_graph);
+                return ReloadResult{
+                    .ok = true,
+                    .message = "Graph reloaded successfully",
+                    .stops = stats.parter_nodes,
+                    .groups = groups,
+                    .connections = stats.connections,
+                    .version = ver
+                };
+            };
 
-        std::string validation_error;
-        if (!graph.validate(&validation_error)) {
-            std::cerr << "[opti-routing] BLAD walidacji grafu: " << validation_error << "\n";
-            return 2;
+            RoutingHttpServer server(store, std::move(server_opts));
+            server.start_background();
+            std::cout << "[opti-routing] Serwer HTTP nasluchuje na http://0.0.0.0:" << server.bound_port()
+                      << " (/health, /route, /stops/search, /reload)\n"
+                      << std::flush;
+
+            while (!g_shutdown_requested.load()) {
+                GraphBuildStats stats;
+                std::string err;
+                const uint64_t ver = next_version.fetch_add(1);
+                auto graph = load_and_build_graph(cfg, ver, true, &stats, &err);
+                if (graph) {
+                    store.set_ready(graph);
+                    std::cout << "[opti-routing] Graf gotowy — endpoint /health zwraca 200 OK.\n" << std::flush;
+                    break;
+                }
+                store.set_loading(err.empty() ? "Waiting for GTFS data in database" : err);
+                std::cerr << "[opti-routing] Graf jeszcze niegotowy (" << err
+                          << ") — ponowna proba za 5 s...\n";
+                for (int tick = 0; tick < 50 && !g_shutdown_requested.load(); ++tick) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                }
+            }
+
+            while (!g_shutdown_requested.load() && server.is_running()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            }
+            std::cout << "\n[opti-routing] Zatrzymywanie serwera HTTP...\n";
+            server.stop();
+            return 0;
         }
 
-        const double mem_mb = static_cast<double>(
-            graph.nodes.size() * sizeof(Node) +
-            graph.first_edge.size() * sizeof(uint32_t) +
-            graph.edges.size() * sizeof(Edge) +
-            graph.transit_edges.size() * sizeof(TransitEdgeMeta) +
-            graph.connections.size() * sizeof(TripConnection) +
-            graph.trip_first_ref.size() * sizeof(uint32_t) +
-            graph.trip_conn_indices.size() * sizeof(uint32_t)
-        ) / (1024.0 * 1024.0);
-
-        std::cout << "[opti-routing] Graf zbudowany i zwalidowany poprawnie w "
-                  << std::chrono::duration_cast<std::chrono::milliseconds>(t2 - t1).count() << " ms\n"
-                  << "  - Wierzcholki Parter: " << stats.parter_nodes
-                  << " (grupy przystankowe: " << graph.num_stop_groups << ")\n"
-                  << "  - Wierzcholki Pietra: " << stats.floor_nodes
-                  << " (wzorcow tras: " << graph.num_patterns << ")\n"
-                  << "  - Krawedzie BOARD:    " << stats.board_edges << "\n"
-                  << "  - Krawedzie ALIGHT:   " << stats.alight_edges << "\n"
-                  << "  - Krawedzie WALK:     " << stats.walk_edges << "\n"
-                  << "  - Krawedzie TRANSIT:  " << stats.transit_edges << "\n"
-                  << "  - Polaczenia (conn):  " << stats.connections << "\n"
-                  << "  - Kursy zaladowane:   " << stats.trips_loaded
-                  << " (pominiete: " << stats.trips_skipped << ")\n"
-                  << "  - Fizyczne odcinki:   " << stats.physical_segments << "\n"
-                  << "  - Szacowany RAM CSR:  " << mem_mb << " MB\n";
+        GraphBuildStats stats;
+        std::string load_err;
+        auto graph_ptr = load_and_build_graph(cfg, 1, false, &stats, &load_err);
+        if (!graph_ptr) {
+            std::cerr << "[opti-routing] BLAD ladowania lub walidacji grafu: " << load_err << "\n";
+            return 2;
+        }
+        const TransitGraph& graph = *graph_ptr;
 
         RouterWorkspace ws;
 

@@ -75,6 +75,7 @@ struct RouteLeg {
     std::string route_short_name;
     std::string trip_id;
     std::string trip_headsign;
+    uint32_t trip_internal_id = INVALID_IDX;
     uint32_t num_stops_passed = 0;
 
     // Równoległe linie jadące tym samym korytarzem w krótkim oknie czasowym
@@ -229,6 +230,8 @@ struct CliRouteArgs {
     bool interactive = false;
     bool output_json = false;
     bool help_requested = false;
+    bool serve_http = false;
+    uint16_t http_port = 0;
     std::string find_stop_query;
     RouteQuery query;
     std::string error;

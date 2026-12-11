@@ -581,6 +581,7 @@ TransitGraph GraphBuilder::build(
             }
             const uint32_t trip_internal_id = static_cast<uint32_t>(graph.trip_ids.size());
             graph.trip_ids.push_back(concrete_trip_id);
+            graph.trip_base_ids.push_back(trip_id);
             graph.trip_route_idx.push_back(tmeta.route_idx);
             graph.trip_headsigns.push_back(tmeta.trip_headsign);
             graph.trip_id_to_internal.emplace(concrete_trip_id, trip_internal_id);

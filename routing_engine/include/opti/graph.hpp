@@ -105,7 +105,8 @@ struct TransitGraph {
     std::vector<std::string> stop_names;        // stop_idx -> GTFS stop_name
     std::vector<std::string> stop_codes;        // stop_idx -> GTFS stop_code
     std::vector<std::string> stop_towns;        // stop_idx -> GTFS town_name
-    std::vector<std::string> trip_ids;          // trip_internal_id -> GTFS trip_id
+    std::vector<std::string> trip_ids;          // trip_internal_id -> unikalne ID kursu (dla frequencies: trip_id@dep)
+    std::vector<std::string> trip_base_ids;     // trip_internal_id -> bazowe GTFS trip_id z gtfs_trips
     std::vector<uint32_t> trip_route_idx;       // trip_internal_id -> route_idx
     std::vector<std::string> trip_headsigns;    // trip_internal_id -> GTFS trip_headsign
     std::vector<uint32_t> pattern_route_idx;    // pattern_idx -> route_idx
