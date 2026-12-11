@@ -90,7 +90,8 @@ Gdy na jednym odcinku kursuje wiele linii co kilkadziesiąt sekund, zwrócenie w
    - Dla każdego odcinka `TRANSIT` wyszukiwane są równoległe linie jadące tym samym odcinkiem (dla podróży 1-odcinkowej — pomiędzy wszystkimi słupkami grupy startowej i docelowej) w oknie `leg_alternatives_window_sec` (domyślnie `600 s`), nieopóźniające przyjazdu o więcej niż `300 s`.
    - Najszybsze unikalne linie (do `max_leg_alternatives = 5`) trafiają do `leg.alternatives`, a `total_alternatives_in_window` zlicza wszystkie pasujące kursy w oknie.
 3. **Dywersyfikacja korytarza i późniejsze odjazdy (Przebieg 2 i 3+)**:
-   - Gdy `max_results > 1`, Przebieg 2 (`ALTERNATIVE_CORRIDOR`) blokuje linie z głównej trasy (i jej zgrupowanych alternatyw), aby znaleźć inną trasę o tej samej porze, a Przebieg 3+ (`NEXT_DEPARTURE`) wyznacza późniejsze odjazdy.
+   - Gdy `max_results > 1`, Przebieg 2+ (`ALTERNATIVE_CORRIDOR`) kumulatywnie blokuje główne linie wcześniejszych tras, szukając alternatywnych korytarzy w akceptowalnym oknie czasu przyjazdu (`1` dla `max_results <= 4`, `2` dla `5..7`, `3` dla `>= 8`), a Przebieg 3+ (`NEXT_DEPARTURE`) wyznacza późniejsze odjazdy (skalowane do `min(max_results, 16)` w oknie `2 h`).
+   - Dla kursów częstotliwościowych (`gtfs_frequencies`, np. Metro M1/M2) w polach `trip_id` zwracane jest bazowe `trip_id` z tabeli `gtfs_trips`, dzięki czemu backend poprawnie pobiera geometrię kształtu trasy (`/api/v1/shapes/trips/{tripId}`).
 
 ---
 
@@ -103,7 +104,7 @@ Gdy na jednym odcinku kursuje wiele linii co kilkadziesiąt sekund, zwrócenie w
 | `date` | `""` | Data `"YYYY-MM-DD"` (puste = bieżąca data lokalna) |
 | `departure_time_sec` | `-1` | Czas odjazdu w s od północy (`< 0` = bieżąca godzina lokalna) |
 | `allowed_modes_mask` | `0x0F` | Maska bitowa `MODE_TRAM \| MODE_METRO \| MODE_RAIL \| MODE_BUS` (filtr w $O(1)$) |
-| `max_transfers` | `3` | Maksymalna liczba przesiadek (`0..6`) |
+| `max_transfers` | `3` | Maksymalna liczba przesiadek (`0..10`) |
 | `min_transfer_sec` | `0` | Dodatkowy bufor czasowy przesiadek ponad `alight_sec + WALK` |
 | `max_walk_sec` | `1200` | Limit łącznego czasu dojścia pieszego w trasie (sekundy) |
 | `transfer_penalty_sec` | `180` | Kara w koszcie uogólnionym za każdą przesiadkę |
@@ -152,7 +153,16 @@ ctest --test-dir routing_engine/build --output-on-failure
 ./routing_engine/build/opti_graph_builder_cli --interactive
 # wewnątrz opti> search wiatraczna
 # wewnątrz opti> --from "Rondo Wiatraczna" --to "Lotnisko Chopina" --time 08:30
+
+# Tryb serwera HTTP REST (dla Spring Boot / Docker Compose, nasłuch na 0.0.0.0:$PORT, domyślnie 8081):
+./routing_engine/build/opti_graph_builder_cli --serve
 ```
+
+### Tryb serwera HTTP REST (`--serve`)
+- `GET /health` — zwraca `200 OK {"status": "ok"}` po załadowaniu grafu (z `num_stops > 0`) lub `503 Service Unavailable {"status": "DOWN", "details": "..."}` podczas ładowania albo oczekiwania na zapełnienie bazy przez `data-pipeline`.
+- `GET /route?from=...&to=...&date=...&time=...&exclude=...&max_transfers=...&min_transfer_sec=...&max_walk_sec=...&max_results=...&expand_stop_groups=...` — zwraca JSON identyczny z `format_routing_response_json` lub ustrukturyzowany błąd (`400` `INVALID_ROUTING_PARAMETER` / `UNSUPPORTED_TRANSPORT_MODE`, `404` `STOP_NOT_FOUND` z `suggestions[]` / `ROUTE_NOT_FOUND`, `503` `ROUTING_ENGINE_UNAVAILABLE`).
+- `GET /stops/search?query=...&limit=15` — wyszukiwanie oficjalnych nazw zespołów przystankowych.
+- `POST /reload` — przeładowuje graf z PostgreSQL w tle i atomowo podmienia go w pamięci bez zatrzymywania aktywnych zapytań `/route`.
 
 Przez Docker (gdy lokalnie nie ma `libpq-dev`):
 ```bash

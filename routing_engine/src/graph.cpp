@@ -421,8 +421,10 @@ bool TransitGraph::validate(std::string* error_out) const {
             return fail("pattern_route_idx entry out of route_ids range");
         }
     }
-    if (trip_route_idx.size() != trip_ids.size() || trip_headsigns.size() != trip_ids.size()) {
-        return fail("trip_route_idx/trip_headsigns size mismatch");
+    if (trip_base_ids.size() != trip_ids.size() ||
+        trip_route_idx.size() != trip_ids.size() ||
+        trip_headsigns.size() != trip_ids.size()) {
+        return fail("trip_base_ids/trip_route_idx/trip_headsigns size mismatch");
     }
     for (uint32_t r_idx : trip_route_idx) {
         if (r_idx >= route_ids.size()) {

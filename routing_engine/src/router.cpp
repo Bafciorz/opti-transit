@@ -596,7 +596,8 @@ std::string build_trip_signature(const Journey& j) {
     for (const auto& leg : j.legs) {
         if (leg.type == LegType::TRANSIT) {
             has_transit = true;
-            oss << leg.trip_id << "@" << leg.from_stop_id << "->" << leg.to_stop_id << "|";
+            oss << leg.trip_id << "@" << leg.departure_sec
+                << ":" << leg.from_stop_id << "->" << leg.to_stop_id << "|";
         }
     }
     if (!has_transit) {
@@ -649,6 +650,15 @@ SinglePassResult run_layered_astar_pass(
     const size_t floor_state_count = static_cast<size_t>(total_nodes - num_stops) * max_legs;
 
     ws.prepare_state_arrays(parter_state_count + floor_state_count);
+    if (ws.epoch >= std::numeric_limits<uint32_t>::max() - 1) {
+        std::fill(ws.seen_epoch.begin(), ws.seen_epoch.end(), 0);
+        std::fill(ws.closed_epoch.begin(), ws.closed_epoch.end(), 0);
+        ws.epoch = 0;
+    }
+    if (ws.heur_epoch >= std::numeric_limits<uint32_t>::max() - 1) {
+        std::fill(ws.stop_heur_epoch.begin(), ws.stop_heur_epoch.end(), 0);
+        ws.heur_epoch = 0;
+    }
     const uint32_t ep = ++ws.epoch;
     const uint32_t h_ep = ++ws.heur_epoch;
 
@@ -1028,8 +1038,11 @@ SinglePassResult run_layered_astar_pass(
                 t_leg.route_short_name = graph.route_short_names[route_idx].empty()
                     ? graph.route_ids[route_idx]
                     : graph.route_short_names[route_idx];
-                t_leg.trip_id = graph.trip_ids[trip_id_int];
+                t_leg.trip_id = (trip_id_int < graph.trip_base_ids.size() && !graph.trip_base_ids[trip_id_int].empty())
+                    ? graph.trip_base_ids[trip_id_int]
+                    : graph.trip_ids[trip_id_int];
                 t_leg.trip_headsign = graph.trip_headsigns[trip_id_int];
+                t_leg.trip_internal_id = trip_id_int;
                 t_leg.num_stops_passed = segs;
                 rev_legs.push_back(std::move(t_leg));
             } else {
@@ -1247,7 +1260,9 @@ void populate_leg_alternatives(
                         }
 
                         const uint32_t trip_int = graph.connections[c0_idx].trip_internal_id;
-                        if (graph.trip_ids[trip_int] == leg.trip_id) {
+                        if (leg.trip_internal_id != INVALID_IDX
+                                ? (trip_int == leg.trip_internal_id)
+                                : (graph.trip_ids[trip_int] == leg.trip_id)) {
                             return;
                         }
                         ++total_count;
@@ -1261,7 +1276,9 @@ void populate_leg_alternatives(
                         LegAlternative alt;
                         alt.route_id = r_id;
                         alt.route_short_name = r_short.empty() ? r_id : r_short;
-                        alt.trip_id = graph.trip_ids[trip_int];
+                        alt.trip_id = (trip_int < graph.trip_base_ids.size() && !graph.trip_base_ids[trip_int].empty())
+                            ? graph.trip_base_ids[trip_int]
+                            : graph.trip_ids[trip_int];
                         alt.trip_headsign = graph.trip_headsigns[trip_int];
                         alt.mode_bit = f0_node.mode_bit;
                         alt.from_stop_idx = s_idx;
@@ -1758,7 +1775,7 @@ RoutingResponse TransitRouter::find_routes(
     params.destination_stops = response.resolved_destination.stops;
     params.query_dep_sec = static_cast<int64_t>(response.effective_departure_sec);
     params.allowed_modes_mask = query.allowed_modes_mask;
-    params.max_transfers = std::min<uint8_t>(query.max_transfers, 6);
+    params.max_transfers = std::min<uint8_t>(query.max_transfers, 10);
     params.min_transfer_sec = query.min_transfer_sec;
     params.max_walk_sec = query.max_walk_sec;
     params.transfer_penalty_sec = query.transfer_penalty_sec;
@@ -1821,9 +1838,10 @@ RoutingResponse TransitRouter::find_routes(
         }
     }
 
-    // Przebieg 2: alternatywny korytarz (z pominięciem linii głównej trasy i jej zamienników)
+    // Przebieg 2+: alternatywne korytarze (kumulatywnie blokujemy główne linie z już znalezionych korytarzy)
     if (query.max_results > 1 && has_fastest_transit && collected.size() < query.max_results) {
-        const Journey& primary = collected.front();
+        const size_t corridor_budget = (query.max_results <= 4) ? 1 : ((query.max_results <= 7) ? 2 : 3);
+        const auto& primary = collected.front();
         size_t t_legs = 0;
         for (const auto& leg : primary.legs) {
             if (leg.type == LegType::TRANSIT) {
@@ -1835,41 +1853,53 @@ RoutingResponse TransitRouter::find_routes(
             }
         }
 
-        SearchParamsInternal pass2_params = params;
-        pass2_params.pareto_horizon_sec = 0;
-        SinglePassResult pass2 = run_layered_astar_pass(graph, pass2_params, ws);
-        ++response.stats.search_passes;
-        response.stats.states_settled += pass2.states_settled;
-        response.stats.edges_relaxed += pass2.edges_relaxed;
-
-        auto has_valid_corridor = [&]() {
-            for (const auto& cj : pass2.pareto_journeys) {
-                if (cj.tag != JourneyTag::WALK_ONLY && cj.arrival_sec <= fastest_arr + kMaxExtraArrivalSec) {
-                    return true;
-                }
-            }
-            return false;
-        };
-
-        if (!has_valid_corridor() && t_legs == 1) {
-            std::fill(ws.blocked_routes.begin(), ws.blocked_routes.end(), 0);
-            for (const auto& leg : primary.legs) {
-                if (leg.type == LegType::TRANSIT) {
-                    block_route_by_id_or_short(graph, leg.route_id, ws.blocked_routes);
-                }
-            }
-            pass2 = run_layered_astar_pass(graph, pass2_params, ws);
+        for (size_t c_pass = 0; c_pass < corridor_budget && collected.size() < query.max_results; ++c_pass) {
+            SearchParamsInternal pass2_params = params;
+            pass2_params.pareto_horizon_sec = 0;
+            SinglePassResult pass2 = run_layered_astar_pass(graph, pass2_params, ws);
             ++response.stats.search_passes;
             response.stats.states_settled += pass2.states_settled;
             response.stats.edges_relaxed += pass2.edges_relaxed;
-        }
 
-        for (auto& j : pass2.pareto_journeys) {
-            if (j.tag != JourneyTag::WALK_ONLY && j.arrival_sec <= fastest_arr + kMaxExtraArrivalSec) {
-                populate_leg_alternatives(graph, query, params, j);
-                if (add_journey(std::move(j), JourneyTag::ALTERNATIVE_CORRIDOR)) {
-                    break;
+            auto has_valid_corridor = [&]() {
+                for (const auto& cj : pass2.pareto_journeys) {
+                    if (cj.tag != JourneyTag::WALK_ONLY && cj.arrival_sec <= fastest_arr + kMaxExtraArrivalSec) {
+                        return true;
+                    }
                 }
+                return false;
+            };
+
+            if (c_pass == 0 && !has_valid_corridor() && t_legs == 1) {
+                std::fill(ws.blocked_routes.begin(), ws.blocked_routes.end(), 0);
+                for (const auto& leg : primary.legs) {
+                    if (leg.type == LegType::TRANSIT) {
+                        block_route_by_id_or_short(graph, leg.route_id, ws.blocked_routes);
+                    }
+                }
+                pass2 = run_layered_astar_pass(graph, pass2_params, ws);
+                ++response.stats.search_passes;
+                response.stats.states_settled += pass2.states_settled;
+                response.stats.edges_relaxed += pass2.edges_relaxed;
+            }
+
+            bool added_corridor = false;
+            for (auto& j : pass2.pareto_journeys) {
+                if (j.tag != JourneyTag::WALK_ONLY && j.arrival_sec <= fastest_arr + kMaxExtraArrivalSec) {
+                    populate_leg_alternatives(graph, query, params, j);
+                    for (const auto& leg : j.legs) {
+                        if (leg.type == LegType::TRANSIT) {
+                            block_route_by_id_or_short(graph, leg.route_id, ws.blocked_routes);
+                        }
+                    }
+                    if (add_journey(std::move(j), JourneyTag::ALTERNATIVE_CORRIDOR)) {
+                        added_corridor = true;
+                        break;
+                    }
+                }
+            }
+            if (!added_corridor) {
+                break;
             }
         }
     }
@@ -1881,10 +1911,15 @@ RoutingResponse TransitRouter::find_routes(
         auto mark_first_trip = [&](const Journey& j) {
             for (const auto& leg : j.legs) {
                 if (leg.type == LegType::TRANSIT) {
-                    auto t_it = graph.trip_id_to_internal.find(leg.trip_id);
-                    if (t_it != graph.trip_id_to_internal.end() &&
-                        t_it->second < ws.blocked_first_trips.size()) {
-                        ws.blocked_first_trips[t_it->second] = 1;
+                    uint32_t t_idx = leg.trip_internal_id;
+                    if (t_idx == INVALID_IDX) {
+                        auto t_it = graph.trip_id_to_internal.find(leg.trip_id);
+                        if (t_it != graph.trip_id_to_internal.end()) {
+                            t_idx = t_it->second;
+                        }
+                    }
+                    if (t_idx < ws.blocked_first_trips.size()) {
+                        ws.blocked_first_trips[t_idx] = 1;
                     }
                     break;
                 }
@@ -1895,9 +1930,10 @@ RoutingResponse TransitRouter::find_routes(
         }
 
         int64_t cursor_dep = fastest_dep + 60;
+        const uint32_t max_next_passes = std::min<uint32_t>(query.max_results, 16);
 
-        for (int p = 0; p < 4 && collected.size() < query.max_results; ++p) {
-            if (cursor_dep > params.query_dep_sec + 3600) {
+        for (uint32_t p = 0; p < max_next_passes && collected.size() < query.max_results; ++p) {
+            if (cursor_dep > params.query_dep_sec + 7200) {
                 break;
             }
             SearchParamsInternal next_params = params;
@@ -2240,6 +2276,22 @@ CliRouteArgs parse_cli_route_args(int argc, const char* const* argv) {
         return std::string(argv[++i]);
     };
 
+    auto parse_int_val = [&](const std::string& raw, const std::string& flag, int* out) -> bool {
+        try {
+            size_t parsed_chars = 0;
+            const int val = std::stoi(raw, &parsed_chars);
+            if (parsed_chars != raw.size()) {
+                args.error = "Niepoprawna wartosc liczbowa dla " + flag + ": " + raw;
+                return false;
+            }
+            *out = val;
+            return true;
+        } catch (const std::exception&) {
+            args.error = "Niepoprawna wartosc liczbowa dla " + flag + ": " + raw;
+            return false;
+        }
+    };
+
     for (int i = 1; i < argc; ++i) {
         const std::string flag = argv[i];
         if (flag == "--help" || flag == "-h") {
@@ -2247,6 +2299,17 @@ CliRouteArgs parse_cli_route_args(int argc, const char* const* argv) {
             return args;
         } else if (flag == "--interactive" || flag == "-i") {
             args.interactive = true;
+        } else if (flag == "--serve") {
+            args.serve_http = true;
+        } else if (flag == "--port") {
+            int p = 0;
+            if (!parse_int_val(need_val(i, flag), flag, &p) || p < 1 || p > 65535) {
+                if (args.error.empty()) {
+                    args.error = "--port musi byc z zakresu 1..65535";
+                }
+                return args;
+            }
+            args.http_port = static_cast<uint16_t>(p);
         } else if (flag == "--json") {
             args.output_json = true;
         } else if (flag == "--dijkstra") {
@@ -2274,18 +2337,32 @@ CliRouteArgs parse_cli_route_args(int argc, const char* const* argv) {
                 return args;
             }
         } else if (flag == "--max-transfers") {
-            const int v = std::stoi(need_val(i, flag));
-            if (v < 0 || v > 6) {
-                args.error = "--max-transfers musi byc z zakresu 0..6";
+            int v = 0;
+            if (!parse_int_val(need_val(i, flag), flag, &v) || v < 0 || v > 10) {
+                if (args.error.empty()) {
+                    args.error = "--max-transfers musi byc z zakresu 0..10";
+                }
                 return args;
             }
             args.query.max_transfers = static_cast<uint8_t>(v);
         } else if (flag == "--max-results") {
-            args.query.max_results = static_cast<uint32_t>(std::max(1, std::stoi(need_val(i, flag))));
+            int v = 0;
+            if (!parse_int_val(need_val(i, flag), flag, &v)) {
+                return args;
+            }
+            args.query.max_results = static_cast<uint32_t>(std::max(1, v));
         } else if (flag == "--min-transfer-sec") {
-            args.query.min_transfer_sec = static_cast<uint32_t>(std::max(0, std::stoi(need_val(i, flag))));
+            int v = 0;
+            if (!parse_int_val(need_val(i, flag), flag, &v)) {
+                return args;
+            }
+            args.query.min_transfer_sec = static_cast<uint32_t>(std::max(0, v));
         } else if (flag == "--max-walk-sec") {
-            args.query.max_walk_sec = static_cast<uint32_t>(std::max(0, std::stoi(need_val(i, flag))));
+            int v = 0;
+            if (!parse_int_val(need_val(i, flag), flag, &v)) {
+                return args;
+            }
+            args.query.max_walk_sec = static_cast<uint32_t>(std::max(0, v));
         } else if (flag == "--exclude") {
             std::stringstream ss(need_val(i, flag));
             std::string item;
@@ -2331,7 +2408,7 @@ std::string cli_usage_text() {
         "  --find-stop <fraza>        Wyszukaj oficjalne nazwy zespołów przystankowych w grafie (alias: --search)\n"
         "  --date <YYYY-MM-DD>        Data podrozy (domyslnie biezaca data + rozpoznanie dnia tygodnia)\n"
         "  --time <HH:MM[:SS]>        Godzina odjazdu (domyslnie aktualna godzina systemowa)\n"
-        "  --max-transfers <0..6>     Maksymalna liczba przesiadek (domyslnie 3)\n"
+        "  --max-transfers <0..10>    Maksymalna liczba przesiadek (domyslnie 3)\n"
         "  --exclude <lista>          Wykluczone srodki: tram,metro,rail,bus (np. --exclude rail,metro)\n"
         "  --max-results <N>          Liczba proponowanych tras (domyslnie 4)\n"
         "  --min-transfer-sec <S>     Dodatkowy bufor przesiadkowy w sekundach (domyslnie 0)\n"
@@ -2339,7 +2416,9 @@ std::string cli_usage_text() {
         "  --no-group                 Nie rozwijaj stop_id na caly zespol przystankowy\n"
         "  --dijkstra                 Wylacz heurystyke A* (czysta Dijkstra)\n"
         "  --json                     Wynik w formacie JSON\n"
-        "  --interactive              Tryb interaktywny (laduje graf raz, przyjmuje zapytania ze stdin)\n";
+        "  --interactive              Tryb interaktywny (laduje graf raz, przyjmuje zapytania ze stdin)\n"
+        "  --serve                    Uruchom serwer HTTP REST (/health, /route, /stops/search, /reload)\n"
+        "  --port <1..65535>          Port serwera HTTP (domyslnie $PORT lub 8081)\n";
 }
 
 } // namespace opti::routing

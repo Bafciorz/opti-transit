@@ -6,15 +6,19 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-# Core grafu CSR, GraphBuilder oraz TransitRouter (niezależny od PostgreSQL — łatwy do testowania)
+find_package(Threads REQUIRED)
+
+# Core grafu CSR, GraphBuilder, TransitRouter oraz serwer HTTP (niezależny od PostgreSQL — łatwy do testowania)
 add_library(opti_routing_core STATIC
     src/graph.cpp
     src/graph_builder.cpp
     src/router.cpp
+    src/http_server.cpp
 )
 target_include_directories(opti_routing_core PUBLIC
     ${CMAKE_CURRENT_SOURCE_DIR}/include
 )
+target_link_libraries(opti_routing_core PUBLIC Threads::Threads)
 if (MSVC)
     target_compile_options(opti_routing_core PRIVATE /W4)
 else()
@@ -34,6 +38,12 @@ add_executable(opti_router_tests
 )
 target_link_libraries(opti_router_tests PRIVATE opti_routing_core)
 add_test(NAME RouterTests COMMAND opti_router_tests)
+
+add_executable(opti_http_server_tests
+    tests/test_http_server.cpp
+)
+target_link_libraries(opti_http_server_tests PRIVATE opti_routing_core)
+add_test(NAME HttpServerTests COMMAND opti_http_server_tests)
 
 add_executable(opti_routing_benchmark
     tests/benchmark_router.cpp

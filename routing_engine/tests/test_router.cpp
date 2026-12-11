@@ -851,6 +851,78 @@ void test_unified_hubs_colloquial_prefixes_and_stop_search() {
         assert(parsed.output_json);
         assert(parsed.find_stop_query == "Wiatraczna");
     }
+
+    // 6. CLI parser --serve --port oraz walidacja zlego portu
+    {
+        const char* argv_srv[] = {"opti_graph_builder_cli", "--serve", "--port", "9090"};
+        const CliRouteArgs parsed_srv = parse_cli_route_args(static_cast<int>(std::size(argv_srv)), argv_srv);
+        assert(parsed_srv.error.empty());
+        assert(parsed_srv.serve_http);
+        assert(parsed_srv.http_port == 9090);
+
+        const char* argv_bad[] = {"opti_graph_builder_cli", "--serve", "--port", "70000"};
+        const CliRouteArgs parsed_bad = parse_cli_route_args(static_cast<int>(std::size(argv_bad)), argv_bad);
+        assert(!parsed_bad.error.empty());
+    }
+}
+
+void test_frequency_trip_base_id_and_scaled_results() {
+    GtfsDataset ds;
+    ds.stops = {
+        {"1001M:P1", 52.2300, 21.0100, "Metro Centrum", "P1", "1001M", "Warszawa"},
+        {"1002M:P1", 52.2540, 21.0350, "Dworzec Wileński", "P1", "1002M", "Warszawa"},
+        {"100101",   52.2302, 21.0103, "Centrum", "01", "", "Warszawa"},
+        {"100201",   52.2542, 21.0353, "Dw. Wileński", "01", "", "Warszawa"},
+    };
+    ds.routes = {
+        {"M2",  "M2",  1},
+        {"160", "160", 3},
+        {"190", "190", 3},
+        {"26",  "26",  0},
+    };
+    ds.trips = {
+        {"M2:PtM2n:BRO", "M2", "WK", 0, "Bródno"},
+        {"T160", "160", "WK", 0, "Dw. Wileński"},
+        {"T190", "190", "WK", 0, "Dw. Wileński"},
+        {"T26",  "26",  "WK", 0, "Dw. Wileński"},
+    };
+    ds.stop_times = {
+        {"M2:PtM2n:BRO", 1, "1001M:P1", "00:00:00", "00:00:00", 0, 0},
+        {"M2:PtM2n:BRO", 2, "1002M:P1", "00:08:00", "00:08:00", 0, 0},
+        {"T160", 1, "100101", "08:01:00", "08:01:00", 0, 0},
+        {"T160", 2, "100201", "08:15:00", "08:15:00", 0, 0},
+        {"T190", 1, "100101", "08:02:00", "08:02:00", 0, 0},
+        {"T190", 2, "100201", "08:16:00", "08:16:00", 0, 0},
+        {"T26",  1, "100101", "08:03:00", "08:03:00", 0, 0},
+        {"T26",  2, "100201", "08:17:00", "08:17:00", 0, 0},
+    };
+    ds.frequencies = {
+        {"M2:PtM2n:BRO", "08:00:00", "09:30:00", 300, 0},
+    };
+    ds.calendar_dates = {{"WK", "2026-12-11", 1}};
+
+    TransitGraph g = GraphBuilder::build(ds);
+    assert(g.validate());
+
+    RouteQuery q;
+    q.from_stop = "Centrum";
+    q.to_stop = "Dw. Wileński";
+    q.date = "2026-12-11";
+    q.departure_time_sec = 8 * 3600;
+    q.max_results = 8;
+
+    const RoutingResponse resp = TransitRouter::find_routes(g, q);
+    assert(resp.ok);
+    assert(resp.journeys.size() >= 6);
+    assert(resp.journeys.front().legs.front().route_short_name == "M2");
+    // Wszystkie kursy taktowe M2 musza zwracac bazowe trip_id z gtfs_trips (bez @sekund)
+    for (const auto& j : resp.journeys) {
+        for (const auto& l : j.legs) {
+            if (l.route_short_name == "M2") {
+                assert(l.trip_id == "M2:PtM2n:BRO");
+            }
+        }
+    }
 }
 
 } // namespace
@@ -868,6 +940,7 @@ int main() {
     test_metro_frequencies_and_ztm_hubs();
     test_no_useless_walk_to_next_stop_on_n44();
     test_unified_hubs_colloquial_prefixes_and_stop_search();
+    test_frequency_trip_base_id_and_scaled_results();
 
     std::cout << "All TransitRouter tests passed (including 100 A* vs Dijkstra optimality checks)!\n";
     return 0;
