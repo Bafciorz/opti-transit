@@ -29,6 +29,9 @@ public class VehiclePositionEntity {
     @Column(name = "brigade")
     private String brigade;
 
+    @Column(name = "trip_id")
+    private String tripId;
+
     @Column(name = "latitude", nullable = false)
     private Double latitude;
 

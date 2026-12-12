@@ -24,6 +24,7 @@ COPY vehicle_positions (
     vehicle_id,
     route_id,
     brigade,
+    trip_id,
     latitude,
     longitude,
     vehicle_label
@@ -56,6 +57,7 @@ def insert_vehicle_positions(
                     p["vehicle_id"],
                     p.get("route_id"),
                     p.get("brigade"),
+                    p.get("trip_id"),
                     p["latitude"],
                     p["longitude"],
                     p.get("vehicle_label"),
@@ -89,6 +91,7 @@ async def async_insert_vehicle_positions(
                     p["vehicle_id"],
                     p.get("route_id"),
                     p.get("brigade"),
+                    p.get("trip_id"),
                     p["latitude"],
                     p["longitude"],
                     p.get("vehicle_label"),

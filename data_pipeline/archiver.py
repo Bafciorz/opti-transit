@@ -44,6 +44,7 @@ VEHICLE_POSITIONS_SCHEMA = pa.schema([
     ("vehicle_id", pa.string()),
     ("route_id", pa.string()),
     ("brigade", pa.string()),
+    ("trip_id", pa.string()),
     ("latitude", pa.float64()),
     ("longitude", pa.float64()),
     ("vehicle_label", pa.string()),
@@ -171,6 +172,7 @@ def archive_old_positions(
                         vehicle_id,
                         route_id,
                         brigade,
+                        trip_id,
                         latitude,
                         longitude,
                         vehicle_label
@@ -201,7 +203,10 @@ def archive_old_positions(
                 if parquet_file.exists():
                     try:
                         existing_table = pq.read_table(parquet_file)
-                        combined_table = pa.concat_tables([existing_table, new_table])
+                        combined_table = pa.concat_tables(
+                            [existing_table, new_table],
+                            promote_options="default",
+                        )
                         # Deduplicate by (vehicle_id, time)
                         df_combined = combined_table.to_pandas()
                         df_dedup = df_combined.drop_duplicates(subset=["vehicle_id", "time"])

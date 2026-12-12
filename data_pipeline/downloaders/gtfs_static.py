@@ -10,10 +10,13 @@ import argparse
 import csv
 import io
 import os
+import shutil
 import sys
 import zipfile
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 # Ensure UTF-8 output on Windows terminal
 if hasattr(sys.stdout, "reconfigure"):
@@ -44,6 +47,7 @@ console = Console()
 
 DEFAULT_URL = os.getenv("GTFS_STATIC_URL", "https://mkuran.pl/gtfs/warsaw.zip")
 DEFAULT_DEST_PATH = _DATA_PIPELINE_ROOT / "data" / "warsaw.zip"
+DEFAULT_GTFS_ARCHIVE_RETENTION_DAYS = int(os.getenv("GTFS_ARCHIVE_RETENTION_DAYS", "60"))
 
 
 def get_latest_db_feed_version() -> str | None:
@@ -183,6 +187,50 @@ def download_gtfs_zip(
 
     is_new = (new_version != db_version)
     return dest_path, new_feed_info, is_new
+
+
+def archive_gtfs_zip(
+    zip_path: Path,
+    archive_dir: Path,
+    snapshot_date: date | None = None,
+    retention_days: int = DEFAULT_GTFS_ARCHIVE_RETENTION_DAYS,
+) -> Path | None:
+    """Saves an atomic daily snapshot of warsaw.zip with bounded disk retention.
+
+    Stores snapshots under `{archive_dir}/gtfs_static/warsaw_YYYY-MM-DD.zip` and
+    automatically prunes snapshots older than `retention_days`. Setting
+    `retention_days <= 0` disables archiving.
+    """
+    if retention_days <= 0 or not zip_path.exists():
+        return None
+
+    target_date = snapshot_date or datetime.now(ZoneInfo("Europe/Warsaw")).date()
+    static_archive_dir = Path(archive_dir) / "gtfs_static"
+    static_archive_dir.mkdir(parents=True, exist_ok=True)
+
+    target_path = static_archive_dir / f"warsaw_{target_date.isoformat()}.zip"
+    if not (target_path.exists() and target_path.stat().st_size == zip_path.stat().st_size):
+        tmp_path = target_path.with_suffix(".zip.tmp")
+        shutil.copy2(zip_path, tmp_path)
+        tmp_path.replace(target_path)
+        console.print(
+            f"[green]Zarchiwizowano migawkę GTFS Static:[/green] {target_path} "
+            f"({target_path.stat().st_size / (1024 * 1024):.1f} MB)"
+        )
+
+    # Prune old snapshots beyond retention window so disk usage stays bounded
+    cutoff_date = target_date - timedelta(days=retention_days)
+    for old_file in static_archive_dir.glob("warsaw_*.zip"):
+        date_part = old_file.stem.removeprefix("warsaw_")
+        try:
+            file_date = date.fromisoformat(date_part)
+        except ValueError:
+            continue
+        if file_date < cutoff_date:
+            old_file.unlink(missing_ok=True)
+            console.print(f"[dim]Usunięto starą migawkę GTFS Static (> {retention_days} dni): {old_file.name}[/dim]")
+
+    return target_path
 
 
 # Backwards compatibility alias

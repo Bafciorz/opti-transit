@@ -39,6 +39,7 @@ def test_positions_historical(db_conn: psycopg.Connection) -> tuple[datetime, in
             "vehicle_id": f"TEST_PYTEST_HIST_{i}",
             "route_id": "TEST_PYTEST_ROUTE",
             "brigade": f"B{i+1}",
+            "trip_id": f"2026-12-12:TEST:WD:B{i+1}:0800",
             "latitude": 52.2297 + (i * 0.0001),
             "longitude": 21.0122 + (i * 0.0001),
             "vehicle_label": f"Historical Bus {i}",
@@ -56,10 +57,11 @@ def test_archive_schema_definition() -> None:
     assert "vehicle_id" in field_names
     assert "route_id" in field_names
     assert "brigade" in field_names
+    assert "trip_id" in field_names
     assert "latitude" in field_names
     assert "longitude" in field_names
     assert "vehicle_label" in field_names
-    assert len(field_names) == 8
+    assert len(field_names) == 9
 
 
 def test_archive_dry_run(

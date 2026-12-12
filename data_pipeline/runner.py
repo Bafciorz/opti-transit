@@ -50,6 +50,7 @@ from downloaders.gtfs_realtime import (
 from downloaders.gtfs_static import (
     DEFAULT_DEST_PATH as DEFAULT_STATIC_ZIP_PATH,
     DEFAULT_URL as DEFAULT_STATIC_URL,
+    archive_gtfs_zip,
     download_gtfs_static,
 )
 from loaders.gtfs_static import load_gtfs_static
@@ -277,6 +278,7 @@ class PipelineRunner:
                 dest_path=self.static_dest,
                 force=False,
             )
+            archive_gtfs_zip(zip_path=dest_path, archive_dir=self.archive_dir)
             if is_new:
                 self.logger.info("New static feed detected (%s). Loading into PostgreSQL...", feed_info.get("feed_version"))
                 load_gtfs_static(zip_path=dest_path, force=True)

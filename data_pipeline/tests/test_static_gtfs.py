@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import zipfile
+from datetime import date
 from pathlib import Path
 
 import psycopg
@@ -12,6 +13,7 @@ import pytest
 from downloaders.gtfs_static import (
     DEFAULT_DEST_PATH,
     DEFAULT_URL,
+    archive_gtfs_zip,
     extract_feed_info,
     get_latest_db_feed_version,
 )
@@ -82,3 +84,62 @@ def test_gtfs_table_mappings() -> None:
         for col in mapping.columns:
             assert isinstance(col, str)
             assert col == col.strip().lower()
+
+
+def test_archive_gtfs_zip_creates_daily_snapshot(sample_gtfs_zip: Path, tmp_path: Path) -> None:
+    """Verifies daily warsaw.zip snapshot archival for historical ML delay labeling."""
+    archive_dir = tmp_path / "archive"
+    saved_path = archive_gtfs_zip(
+        zip_path=sample_gtfs_zip,
+        archive_dir=archive_dir,
+        snapshot_date=date(2026, 12, 12),
+    )
+
+    assert saved_path is not None
+    assert saved_path == archive_dir / "gtfs_static" / "warsaw_2026-12-12.zip"
+    assert saved_path.exists()
+    assert saved_path.stat().st_size == sample_gtfs_zip.stat().st_size
+
+    # Calling again on the same day with identical size should be idempotent
+    saved_again = archive_gtfs_zip(
+        zip_path=sample_gtfs_zip,
+        archive_dir=archive_dir,
+        snapshot_date=date(2026, 12, 12),
+    )
+    assert saved_again == saved_path
+
+
+def test_archive_gtfs_zip_prunes_old_snapshots(sample_gtfs_zip: Path, tmp_path: Path) -> None:
+    """Verifies snapshots older than retention_days (default 60 days) are automatically deleted."""
+    archive_dir = tmp_path / "archive"
+    old_snap = archive_gtfs_zip(
+        zip_path=sample_gtfs_zip,
+        archive_dir=archive_dir,
+        snapshot_date=date(2026, 9, 1),
+        retention_days=60,
+    )
+    recent_snap = archive_gtfs_zip(
+        zip_path=sample_gtfs_zip,
+        archive_dir=archive_dir,
+        snapshot_date=date(2026, 11, 15),
+        retention_days=60,
+    )
+    today_snap = archive_gtfs_zip(
+        zip_path=sample_gtfs_zip,
+        archive_dir=archive_dir,
+        snapshot_date=date(2026, 12, 12),
+        retention_days=60,
+    )
+
+    assert old_snap is not None and not old_snap.exists()
+    assert recent_snap is not None and recent_snap.exists()
+    assert today_snap is not None and today_snap.exists()
+
+    # retention_days=0 disables archiving
+    disabled = archive_gtfs_zip(
+        zip_path=sample_gtfs_zip,
+        archive_dir=archive_dir,
+        snapshot_date=date(2026, 12, 13),
+        retention_days=0,
+    )
+    assert disabled is None
