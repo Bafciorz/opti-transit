@@ -127,10 +127,14 @@ CREATE TABLE IF NOT EXISTS vehicle_positions (
     vehicle_id TEXT NOT NULL,
     route_id TEXT,
     brigade TEXT,
+    trip_id TEXT,
     latitude DOUBLE PRECISION NOT NULL,
     longitude DOUBLE PRECISION NOT NULL,
     vehicle_label TEXT
 );
+
+-- Bezpieczna migracja dla istniejących instancji bazy (DEV/local)
+ALTER TABLE vehicle_positions ADD COLUMN IF NOT EXISTS trip_id TEXT;
 
 -- -----------------------------------------------------------------------------
 -- 8. Metadane feedu GTFS (wersja pobranego warsaw.zip, statystyki)
@@ -154,6 +158,7 @@ CREATE TABLE IF NOT EXISTS feed_metadata (
 CREATE INDEX IF NOT EXISTS idx_vehicle_positions_vehicle_time ON vehicle_positions (vehicle_id, time DESC);
 CREATE INDEX IF NOT EXISTS idx_vehicle_positions_route_time ON vehicle_positions (route_id, time DESC);
 CREATE INDEX IF NOT EXISTS idx_vehicle_positions_route_brigade ON vehicle_positions (route_id, brigade);
+CREATE INDEX IF NOT EXISTS idx_vehicle_positions_trip_time ON vehicle_positions (trip_id, time DESC);
 CREATE INDEX IF NOT EXISTS idx_vehicle_positions_time ON vehicle_positions (time DESC);
 
 -- GTFS static: indeksy do szybkiego planowania podróży (routing)

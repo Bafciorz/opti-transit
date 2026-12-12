@@ -329,6 +329,7 @@ async def test_protobuf_downloader_success() -> None:
     assert pos["vehicle_id"] == "V/178/4220"
     assert pos["route_id"] == "178"
     assert pos["brigade"] == "M8"
+    assert pos["trip_id"] == "2026-11-21:178:SbS:M8:1744"
     assert pos["vehicle_label"] == "4220"
     assert pos["latitude"] == pytest.approx(52.2011, abs=1e-4)
     assert pos["longitude"] == pytest.approx(20.9360, abs=1e-4)

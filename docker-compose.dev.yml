@@ -36,6 +36,7 @@ services:
       GTFS_STATIC_URL: https://mkuran.pl/gtfs/warsaw.zip
       GTFS_REALTIME_VEHICLES_URL: https://mkuran.pl/gtfs/warsaw/vehicles.pb
       ARCHIVE_RETENTION_HOURS: "24"
+      GTFS_ARCHIVE_RETENTION_DAYS: ${GTFS_ARCHIVE_RETENTION_DAYS:-60}
       PARQUET_OUTPUT_DIR: /app/data/archive
     volumes:
       - data_pipeline_archive:/app/data/archive
