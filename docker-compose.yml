@@ -116,6 +116,22 @@ services:
     networks:
       - opti_net
 
+  # ---------------------------------------------------------------------------
+  # 5. Frontend Service (React + Vite + Nginx Reverse Proxy)
+  # ---------------------------------------------------------------------------
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: opti_transit_frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    ports:
+      - "${FRONTEND_PORT:-80}:80"
+    networks:
+      - opti_net
+
 networks:
   opti_net:
     driver: bridge
