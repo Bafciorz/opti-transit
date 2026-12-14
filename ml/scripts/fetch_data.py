@@ -32,6 +32,7 @@ import re
 import subprocess
 import sys
 import tarfile
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -61,7 +62,16 @@ def format_size(num_bytes: int) -> str:
 
 
 def build_ssh_base(host: str, port: int | None, identity: str | None) -> list[str]:
-    cmd = ["ssh", "-o", "BatchMode=no"]
+    interactive = sys.stdin.isatty()
+    cmd = [
+        "ssh",
+        "-o",
+        "ConnectTimeout=10",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        f"BatchMode={'no' if interactive else 'yes'}",
+    ]
     if port is not None:
         cmd.extend(["-p", str(port)])
     if identity:
@@ -73,8 +83,12 @@ def build_ssh_base(host: str, port: int | None, identity: str | None) -> list[st
 def build_container_python_cmd(container: str, python_source: str) -> str:
     if not CONTAINER_RE.match(container):
         raise ValueError(f"Nieprawidłowa nazwa kontenera: {container!r}")
-    encoded = base64.b64encode(python_source.encode("utf-8")).decode("ascii")
-    return f'docker exec {container} python -c "exec(__import__(\'base64\').b64decode(\'{encoded}\'))"'
+    compressed = zlib.compress(python_source.encode("utf-8"), level=9)
+    encoded = base64.b64encode(compressed).decode("ascii")
+    return (
+        f'docker exec {container} python -c '
+        f'"exec(__import__(\'zlib\').decompress(__import__(\'base64\').b64decode(\'{encoded}\')))"'
+    )
 
 
 def fetch_remote_inventory(
@@ -136,8 +150,14 @@ print(json.dumps({{
     cmd = ssh_base + [build_container_python_cmd(container, remote_script)]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, check=False)
     if proc.returncode != 0:
+        hint = ""
+        if not sys.stdin.isatty():
+            hint = (
+                "\nPodpowiedź: uruchomiłeś skrypt bez interaktywnego terminala (np. przycisk Run w PyCharmie). "
+                "Jeśli SSH wymaga hasła/klucza, odpal go w zakładce Terminal lub podaj klucz przez -i."
+            )
         raise RuntimeError(
-            f"Nie udało się połączyć z VPS lub odczytać archiwum (kod wyjścia: {proc.returncode})."
+            f"Nie udało się połączyć z VPS lub odczytać archiwum (kod wyjścia: {proc.returncode}).{hint}"
         )
     raw = proc.stdout.decode("utf-8", errors="replace").strip()
     if not raw:
