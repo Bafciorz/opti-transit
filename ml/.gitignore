@@ -1,0 +1,47 @@
+# Local datasets & GTFS/Parquet archives
+data/
+raw/
+processed/
+gtfs_static/
+*.parquet
+*.zip
+*.csv
+*.feather
+*.arrow
+*.duckdb
+*.duckdb.wal
+*.sqlite
+*.db
+
+# Trained models & experiment outputs
+models/
+artifacts/
+outputs/
+mlruns/
+catboost_info/
+*.ubj
+*.xgb
+*.bst
+*.onnx
+*.pkl
+*.pickle
+*.joblib
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/
+
+# Python / environments
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.env
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# OS clutter
+.DS_Store
+Thumbs.db
