@@ -50,6 +50,10 @@ public class RouteLegDto {
 
     private String departure;
     private String arrival;
+    private Integer predictedDepartureDelaySec;
+    private Integer predictedArrivalDelaySec;
+    private String predictedDeparture;
+    private String predictedArrival;
 
     @JsonAlias("duration_sec")
     private Integer durationSec;

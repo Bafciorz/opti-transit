@@ -14,7 +14,7 @@ gtfs_static/
 *.db
 
 # Trained models & experiment outputs
-models/
+models/*
 artifacts/
 outputs/
 mlruns/
@@ -23,6 +23,7 @@ catboost_info/
 *.xgb
 *.bst
 *.onnx
+!models/delay_model.onnx
 *.pkl
 *.pickle
 *.joblib

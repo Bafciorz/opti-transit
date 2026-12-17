@@ -15,6 +15,38 @@ export interface RoutingEngineHealthResponse {
   details?: string | null;
 }
 
+export interface DelayModelHealthResponse {
+  status: 'UP' | 'DOWN' | 'DISABLED' | string;
+  enabled: boolean;
+  modelPath?: string | null;
+  schemaVersion?: number | null;
+  trainedAt?: string | null;
+  objective?: string | null;
+  exactOnly?: boolean | null;
+  featureCount?: number | null;
+  bestIteration?: number | null;
+  globalPrior?: number | null;
+  testMetrics?: Record<string, number> | null;
+  details?: string | null;
+}
+
+export interface DelayPredictionResponse {
+  tripId: string;
+  stopId: string;
+  stopSequence: number;
+  serviceDate: string;
+  routeId?: string | null;
+  routeType: number;
+  scheduledArrival?: string | null;
+  scheduledDeparture?: string | null;
+  predictedDelaySec: number;
+  rawPredictedDelaySec: number;
+  predictedArrival?: string | null;
+  predictedDeparture?: string | null;
+  supported: boolean;
+  reason?: string | null;
+}
+
 export interface StopDto {
   id: string;
   name: string;
@@ -41,6 +73,9 @@ export interface DepartureDto {
   wheelchairAccessible?: boolean | null;
   tripId?: string | null;
   stopId?: string | null;
+  predictedDelaySec?: number | null;
+  predictedDepartureTime?: string | null;
+  predictedMinutesToDeparture?: number | null;
 }
 
 export interface ShapePointDto {
@@ -65,6 +100,9 @@ export interface LegAlternativeDto {
   route: string;
   departure: string;
   arrival: string;
+  predictedArrivalDelaySec?: number | null;
+  predictedArrival?: string | null;
+  tightTransferWarning?: boolean | null;
 }
 
 export interface RouteLegDto {
@@ -85,6 +123,10 @@ export interface RouteLegDto {
   toLongitude?: number | null;
   departure?: string | null;
   arrival?: string | null;
+  predictedDepartureDelaySec?: number | null;
+  predictedArrivalDelaySec?: number | null;
+  predictedDeparture?: string | null;
+  predictedArrival?: string | null;
   durationSec?: number | null;
   stopsPassed?: number | null;
   totalAlternativesInWindow?: number | null;
@@ -95,6 +137,9 @@ export interface JourneyDto {
   tag?: string | null;
   departure: string;
   arrival: string;
+  predictedArrivalDelaySec?: number | null;
+  predictedArrival?: string | null;
+  tightTransferWarning?: boolean | null;
   durationSec?: number | null;
   walkSec?: number | null;
   transfers?: number | null;

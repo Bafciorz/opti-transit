@@ -9,6 +9,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import pl.zabawa.optitransit.clients.RoutingEngineClient;
 import pl.zabawa.optitransit.exceptions.ErrorCode;
 import pl.zabawa.optitransit.exceptions.OptiTransitException;
+import pl.zabawa.optitransit.ml.DelayPrediction;
+import pl.zabawa.optitransit.ml.DelayPredictionService;
+import pl.zabawa.optitransit.ml.DelayQuery;
 import pl.zabawa.optitransit.models.dtos.JourneyDto;
 import pl.zabawa.optitransit.models.dtos.RouteLegDto;
 import pl.zabawa.optitransit.models.entities.RouteEntity;
@@ -18,7 +21,9 @@ import pl.zabawa.optitransit.models.responses.RoutePlanResponse;
 import pl.zabawa.optitransit.repositories.RouteRepository;
 import pl.zabawa.optitransit.repositories.StopRepository;
 
+import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -37,6 +42,9 @@ class RoutingServiceTest {
 
     @Mock
     private RouteRepository routeRepository;
+
+    @Mock
+    private DelayPredictionService delayPredictionService;
 
     @InjectMocks
     private RoutingService routingService;
@@ -141,5 +149,86 @@ class RoutingServiceTest {
                 () -> routingService.planRoute(request)
         );
         assertEquals(ErrorCode.ROUTE_NOT_FOUND, ex.getErrorCode());
+    }
+
+    @Test
+    void planRoute_ShouldEnrichTransitLegsWithDelaysAndFlagTightTransferUsingMatchedCalendarDate() {
+        RouteLegDto leg1 = RouteLegDto.builder()
+                .type("TRANSIT")
+                .mode("BUS")
+                .routeShortName("503")
+                .tripId("2026-12-14:503:PcS:01:0800")
+                .fromStopId("700101")
+                .toStopId("700201")
+                .departure("08:05:00")
+                .arrival("08:15:00")
+                .build();
+        RouteLegDto walk = RouteLegDto.builder()
+                .type("WALK")
+                .durationSec(120)
+                .build();
+        RouteLegDto leg2 = RouteLegDto.builder()
+                .type("TRANSIT")
+                .mode("TRAM")
+                .routeShortName("18")
+                .tripId("2026-12-14:18:PcS:05:0810")
+                .fromStopId("700202")
+                .toStopId("700301")
+                .departure("08:20:00")
+                .arrival("08:30:00")
+                .build();
+
+        JourneyDto journey = JourneyDto.builder()
+                .tag("FASTEST")
+                .departure("08:05:00")
+                .arrival("08:30:00")
+                .transfers(1)
+                .legs(List.of(leg1, walk, leg2))
+                .build();
+        RoutePlanResponse engineResponse = RoutePlanResponse.builder()
+                .ok(true)
+                .effectiveDate("2026-12-21")
+                .matchedCalendarDate("2026-12-14")
+                .calendarFallbackUsed(true)
+                .journeys(List.of(journey))
+                .build();
+
+        when(routingEngineClient.planRoute(any())).thenReturn(engineResponse);
+        when(stopRepository.findAllById(anyIterable())).thenReturn(List.of());
+        when(routeRepository.findByShortNameIn(anyCollection())).thenReturn(List.of());
+
+        DelayQuery q1Dep = DelayQuery.forDeparture(leg1.getTripId(), "700101", "08:05:00");
+        DelayQuery q1Arr = DelayQuery.forArrival(leg1.getTripId(), "700201", "08:15:00");
+        DelayQuery q2Dep = DelayQuery.forDeparture(leg2.getTripId(), "700202", "08:20:00");
+        DelayQuery q2Arr = DelayQuery.forArrival(leg2.getTripId(), "700301", "08:30:00");
+
+        // Scheduled transfer gap is 300s (08:15 -> 08:20), walk is 120s.
+        // With leg1 arrival +200s and leg2 departure +30s, slack = 10s < 60s -> tightTransferWarning = true.
+        when(delayPredictionService.predictBatchSafe(
+                anyCollection(),
+                eq(LocalDate.of(2026, 12, 21)),
+                eq(LocalDate.of(2026, 12, 14))
+        )).thenReturn(Map.of(
+                q1Dep, DelayPrediction.predicted(40.0f, null),
+                q1Arr, DelayPrediction.predicted(200.0f, null),
+                q2Dep, DelayPrediction.predicted(30.0f, null),
+                q2Arr, DelayPrediction.predicted(90.0f, null)
+        ));
+
+        RoutePlanResponse result = routingService.planRoute(RoutePlanRequest.builder()
+                .from("A")
+                .to("B")
+                .build());
+
+        JourneyDto enriched = result.getJourneys().get(0);
+        assertEquals(40, leg1.getPredictedDepartureDelaySec());
+        assertEquals("08:05:40", leg1.getPredictedDeparture());
+        assertEquals(200, leg1.getPredictedArrivalDelaySec());
+        assertEquals("08:18:20", leg1.getPredictedArrival());
+        assertEquals(30, leg2.getPredictedDepartureDelaySec());
+        assertEquals(90, leg2.getPredictedArrivalDelaySec());
+        assertEquals(90, enriched.getPredictedArrivalDelaySec());
+        assertEquals("08:31:30", enriched.getPredictedArrival());
+        assertEquals(Boolean.TRUE, enriched.getTightTransferWarning());
     }
 }

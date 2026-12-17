@@ -23,7 +23,8 @@ public interface StopTimeRepository extends JpaRepository<StopTimeEntity, StopTi
                 st.departure_time AS departureTime,
                 t.wheelchair_accessible AS wheelchairAccessible,
                 t.trip_id AS tripId,
-                st.stop_id AS stopId
+                st.stop_id AS stopId,
+                st.stop_sequence AS stopSequence
             FROM public.gtfs_stop_times st
             JOIN public.gtfs_trips t ON st.trip_id = t.trip_id
             JOIN public.gtfs_routes r ON t.route_id = r.route_id
@@ -53,5 +54,6 @@ public interface StopTimeRepository extends JpaRepository<StopTimeEntity, StopTi
         Integer getWheelchairAccessible();
         String getTripId();
         String getStopId();
+        Integer getStopSequence();
     }
 }

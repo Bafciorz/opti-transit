@@ -6,12 +6,16 @@ on:
       - main
     paths:
       - 'backend/**'
+      - 'ml/models/delay_model.onnx'
+      - '.dockerignore'
       - '.github/workflows/backend-ci-cd.yml'
   pull_request:
     branches:
       - main
     paths:
       - 'backend/**'
+      - 'ml/models/delay_model.onnx'
+      - '.dockerignore'
 
 env:
   REGISTRY: ghcr.io
@@ -85,7 +89,8 @@ jobs:
       - name: Build and push Docker image
         uses: docker/build-push-action@v5
         with:
-          context: ./backend
+          context: .
+          file: ./backend/Dockerfile
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

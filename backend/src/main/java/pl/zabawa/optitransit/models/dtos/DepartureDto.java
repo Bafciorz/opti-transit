@@ -21,4 +21,7 @@ public class DepartureDto {
     private Boolean wheelchairAccessible;
     private String tripId;
     private String stopId;
+    private Integer predictedDelaySec;
+    private String predictedDepartureTime;
+    private Long predictedMinutesToDeparture;
 }
