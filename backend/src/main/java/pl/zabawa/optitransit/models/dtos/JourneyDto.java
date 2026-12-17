@@ -19,6 +19,9 @@ public class JourneyDto {
     private String tag;
     private String departure;
     private String arrival;
+    private Integer predictedArrivalDelaySec;
+    private String predictedArrival;
+    private Boolean tightTransferWarning;
 
     @JsonAlias("duration_sec")
     private Integer durationSec;

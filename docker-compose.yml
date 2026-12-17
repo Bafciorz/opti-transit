@@ -64,8 +64,8 @@ services:
   # ---------------------------------------------------------------------------
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: backend/Dockerfile
     container_name: opti_transit_backend
     restart: unless-stopped
     depends_on:
@@ -79,6 +79,8 @@ services:
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       ARCHIVE_DATA_PATH: /app/data/archive
       ROUTING_ENGINE_URL: ${ROUTING_ENGINE_URL:-http://routing-engine:8081}
+      ML_DELAY_MODEL_ENABLED: ${ML_DELAY_MODEL_ENABLED:-true}
+      ML_DELAY_MODEL_PATH: ${ML_DELAY_MODEL_PATH:-/app/models/delay_model.onnx}
     volumes:
       # Mount archived Parquet data in read-only mode (:ro)
       - ./data_pipeline/data/archive:/app/data/archive:ro

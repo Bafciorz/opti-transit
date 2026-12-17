@@ -7,6 +7,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import pl.zabawa.optitransit.exceptions.ErrorCode;
 import pl.zabawa.optitransit.exceptions.OptiTransitException;
+import pl.zabawa.optitransit.ml.DelayPrediction;
+import pl.zabawa.optitransit.ml.DelayPredictionService;
+import pl.zabawa.optitransit.ml.DelayQuery;
+import pl.zabawa.optitransit.models.dtos.DepartureDto;
 import pl.zabawa.optitransit.models.dtos.StopDto;
 import pl.zabawa.optitransit.models.entities.StopEntity;
 import pl.zabawa.optitransit.repositories.StopRepository;
@@ -14,6 +18,7 @@ import pl.zabawa.optitransit.repositories.StopTimeRepository;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -29,6 +34,9 @@ class StopServiceTest {
 
     @Mock
     private StopTimeRepository stopTimeRepository;
+
+    @Mock
+    private DelayPredictionService delayPredictionService;
 
     @InjectMocks
     private StopService stopService;
@@ -130,5 +138,38 @@ class StopServiceTest {
 
         assertTrue(result.isEmpty());
         verify(stopTimeRepository).findUpcomingDepartures(eq("700901"), any(LocalDate.class), eq("08:30:00"), eq(10));
+    }
+
+    @Test
+    void getDepartures_ShouldEnrichWithPredictedDelayAndShiftedTime() {
+        LocalDate date = LocalDate.of(2026, 12, 17);
+        when(stopRepository.existsById("700901")).thenReturn(true);
+
+        StopTimeRepository.DepartureProjection projection = mock(StopTimeRepository.DepartureProjection.class);
+        when(projection.getLine()).thenReturn("18");
+        when(projection.getHeadsign()).thenReturn("Żerań FSO");
+        when(projection.getRouteType()).thenReturn(0);
+        when(projection.getRouteColor()).thenReturn("B60000");
+        when(projection.getRouteTextColor()).thenReturn("FFFFFF");
+        when(projection.getDepartureTime()).thenReturn("08:35:00");
+        when(projection.getWheelchairAccessible()).thenReturn(1);
+        when(projection.getTripId()).thenReturn("2026-12-17:18:PcS:05:0812");
+        when(projection.getStopId()).thenReturn("700901");
+        when(projection.getStopSequence()).thenReturn(12);
+
+        when(stopTimeRepository.findUpcomingDepartures("700901", date, "08:30:00", 10))
+                .thenReturn(List.of(projection));
+
+        DelayQuery expectedQuery = DelayQuery.byStopSequence("2026-12-17:18:PcS:05:0812", "700901", 12, "08:35:00");
+        when(delayPredictionService.predictBatchSafe(List.of(expectedQuery), date, date))
+                .thenReturn(Map.of(expectedQuery, DelayPrediction.predicted(125.4f, null)));
+
+        List<DepartureDto> result = stopService.getDepartures("700901", "2026-12-17", "08:30", 10);
+
+        assertEquals(1, result.size());
+        DepartureDto dto = result.get(0);
+        assertEquals(125, dto.getPredictedDelaySec());
+        assertEquals("08:37:05", dto.getPredictedDepartureTime());
+        assertEquals(7L, dto.getPredictedMinutesToDeparture());
     }
 }

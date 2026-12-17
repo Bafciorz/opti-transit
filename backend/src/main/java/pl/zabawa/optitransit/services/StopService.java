@@ -5,6 +5,10 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import pl.zabawa.optitransit.exceptions.ErrorCode;
 import pl.zabawa.optitransit.exceptions.OptiTransitException;
+import pl.zabawa.optitransit.ml.DelayFeatureBuilder;
+import pl.zabawa.optitransit.ml.DelayPrediction;
+import pl.zabawa.optitransit.ml.DelayPredictionService;
+import pl.zabawa.optitransit.ml.DelayQuery;
 import pl.zabawa.optitransit.models.dtos.DepartureDto;
 import pl.zabawa.optitransit.models.dtos.NearbyStopDto;
 import pl.zabawa.optitransit.models.dtos.StopDto;
@@ -17,8 +21,10 @@ import java.time.LocalTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalInt;
 import java.util.regex.Pattern;
 
 @Service
@@ -30,6 +36,7 @@ public class StopService {
 
     private final StopRepository stopRepository;
     private final StopTimeRepository stopTimeRepository;
+    private final DelayPredictionService delayPredictionService;
 
     public List<StopDto> searchStops(String query, int limit) {
         if (query == null || query.isBlank()) {
@@ -99,9 +106,31 @@ public class StopService {
                 sanitizedLimit
         );
 
-        return departures.stream()
-                .map(p -> mapToDepartureDto(p, effectiveTime))
-                .toList();
+        if (departures.isEmpty()) {
+            return List.of();
+        }
+
+        List<DelayQuery> delayQueries = new ArrayList<>(departures.size());
+        for (StopTimeRepository.DepartureProjection p : departures) {
+            delayQueries.add(DelayQuery.byStopSequence(
+                    p.getTripId(),
+                    p.getStopId(),
+                    p.getStopSequence(),
+                    p.getDepartureTime()
+            ));
+        }
+        Map<DelayQuery, DelayPrediction> predictions = delayPredictionService.predictBatchSafe(
+                delayQueries,
+                effectiveDate,
+                effectiveDate
+        );
+
+        List<DepartureDto> result = new ArrayList<>(departures.size());
+        for (int i = 0; i < departures.size(); i++) {
+            DelayPrediction prediction = predictions.get(delayQueries.get(i));
+            result.add(mapToDepartureDto(departures.get(i), effectiveTime, prediction));
+        }
+        return result;
     }
 
     private void validateCoordinates(double lat, double lon) {
@@ -163,7 +192,11 @@ public class StopService {
                 .build();
     }
 
-    private DepartureDto mapToDepartureDto(StopTimeRepository.DepartureProjection projection, String effectiveTime) {
+    private DepartureDto mapToDepartureDto(
+            StopTimeRepository.DepartureProjection projection,
+            String effectiveTime,
+            DelayPrediction prediction
+    ) {
         String rawColor = projection.getRouteColor();
         String formattedColor = (rawColor != null && !rawColor.isBlank())
                 ? (rawColor.startsWith("#") ? rawColor : "#" + rawColor)
@@ -176,6 +209,20 @@ public class StopService {
 
         long minutesToDeparture = calculateMinutesToDeparture(effectiveTime, projection.getDepartureTime());
 
+        Integer predictedDelaySec = null;
+        String predictedDepartureTime = null;
+        Long predictedMinutesToDeparture = null;
+        if (prediction != null) {
+            predictedDelaySec = prediction.delaySec();
+            predictedDepartureTime = DelayFeatureBuilder.shiftGtfsTime(projection.getDepartureTime(), predictedDelaySec);
+            OptionalInt currentSec = DelayFeatureBuilder.parseGtfsTimeToSeconds(effectiveTime);
+            OptionalInt depSec = DelayFeatureBuilder.parseGtfsTimeToSeconds(projection.getDepartureTime());
+            if (currentSec.isPresent() && depSec.isPresent()) {
+                long diffSec = (long) depSec.getAsInt() + predictedDelaySec - currentSec.getAsInt();
+                predictedMinutesToDeparture = Math.max(0L, Math.round(diffSec / 60.0));
+            }
+        }
+
         return DepartureDto.builder()
                 .line(projection.getLine())
                 .headsign(projection.getHeadsign())
@@ -187,6 +234,9 @@ public class StopService {
                 .wheelchairAccessible(projection.getWheelchairAccessible() != null && projection.getWheelchairAccessible() == 1)
                 .tripId(projection.getTripId())
                 .stopId(projection.getStopId())
+                .predictedDelaySec(predictedDelaySec)
+                .predictedDepartureTime(predictedDepartureTime)
+                .predictedMinutesToDeparture(predictedMinutesToDeparture)
                 .build();
     }
 

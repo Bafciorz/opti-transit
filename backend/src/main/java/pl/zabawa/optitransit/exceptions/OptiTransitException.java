@@ -48,7 +48,7 @@ public class OptiTransitException extends RuntimeException {
                  INVALID_TIME_FORMAT,
                  MISSING_REQUEST_PARAMETER,
                  INVALID_PARAMETER_TYPE -> HttpStatus.BAD_REQUEST;
-            case ROUTING_ENGINE_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
+            case ROUTING_ENGINE_UNAVAILABLE, DELAY_MODEL_UNAVAILABLE -> HttpStatus.SERVICE_UNAVAILABLE;
             case ROUTING_ENGINE_TIMEOUT -> HttpStatus.GATEWAY_TIMEOUT;
             case INTERNAL_SERVER_ERROR -> HttpStatus.INTERNAL_SERVER_ERROR;
         };
@@ -69,6 +69,7 @@ public class OptiTransitException extends RuntimeException {
             case INVALID_PARAMETER_TYPE -> "Request parameter has an invalid type.";
             case ROUTING_ENGINE_UNAVAILABLE -> "Routing engine is currently unavailable.";
             case ROUTING_ENGINE_TIMEOUT -> "Routing engine did not respond in time.";
+            case DELAY_MODEL_UNAVAILABLE -> "Delay prediction model is currently unavailable.";
             case INTERNAL_SERVER_ERROR -> "An unexpected server error occurred.";
         };
     }

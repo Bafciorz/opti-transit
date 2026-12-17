@@ -29,4 +29,10 @@ public class StopTimeEntity {
 
     @Column(name = "departure_time", nullable = false)
     private String departureTime;
+
+    @Column(name = "pickup_type")
+    private Integer pickupType;
+
+    @Column(name = "shape_dist_traveled")
+    private Double shapeDistTraveled;
 }

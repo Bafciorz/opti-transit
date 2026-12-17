@@ -96,5 +96,6 @@ class StopTimeRepositoryTest {
         assertEquals("TRIP_TODAY", departures.get(0).getTripId());
         assertEquals("162", departures.get(0).getLine());
         assertEquals("18:13:00", departures.get(0).getDepartureTime());
+        assertEquals(1, departures.get(0).getStopSequence());
     }
 }
